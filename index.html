@@ -1,0 +1,171 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101c3a">
+
+  <title>Bpori | বই পড়ি</title>
+  <meta name="description" content="Bpori - Your Education Management Platform">
+
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+
+<body>
+
+  <main class="container auth-container glass">
+
+    <header class="brand">
+
+      <svg class="brand-logo" viewBox="0 0 120 120"
+           xmlns="http://www.w3.org/2000/svg">
+
+        <circle cx="60" cy="60" r="55"
+                fill="#ffffff" fill-opacity=".08"/>
+
+        <path d="M83 12 A35 35 0 1 0 108 61
+                 A29 29 0 0 1 83 12Z"
+              fill="#FFD76A"/>
+
+        <path d="M27 25 L30 32 L37 35 L30 38 L27 45
+                 L24 38 L17 35 L24 32Z"
+              fill="#FFD76A"/>
+
+        <circle cx="91" cy="77" r="2" fill="#FFD76A"/>
+        <circle cx="28" cy="72" r="2" fill="#FFD76A"/>
+
+        <path d="M20 88 Q40 78 60 90
+                 Q80 78 100 88
+                 L100 105 Q80 96 60 108
+                 Q40 96 20 105Z"
+              fill="#ffffff"/>
+
+        <path d="M60 90 L60 108"
+              stroke="#D8A52F" stroke-width="2"/>
+
+        <circle cx="55" cy="54" r="9" fill="#FFD0A0"/>
+
+        <path d="M46 53 Q49 39 63 47
+                 L64 53 Q56 47 46 53Z"
+              fill="#263B60"/>
+
+        <path d="M45 66 Q57 58 69 72
+                 L73 88 L43 88Z"
+              fill="#F2B84B"/>
+
+        <path d="M45 70 L35 85 M68 72 L77 85"
+              stroke="#FFD0A0" stroke-width="5"
+              stroke-linecap="round"/>
+      </svg>
+
+      <div class="brand-bangla">বই পড়ি</div>
+      <div class="brand-name">Bpori</div>
+
+      <p class="brand-tagline">
+        Your Education Management Platform
+      </p>
+
+    </header>
+
+    <h2 class="page-title">Welcome Back!</h2>
+
+    <p class="page-subtitle">
+      Sign in to access your educational dashboard.
+    </p>
+
+    <form id="loginForm">
+
+      <div class="form-group">
+        <label class="form-label" for="email">
+          Email Address
+        </label>
+
+        <input
+          class="form-input"
+          type="email"
+          id="email"
+          placeholder="Enter your email"
+          autocomplete="email"
+          required>
+      </div>
+
+      <div class="form-group">
+
+        <label class="form-label" for="password">
+          Password
+        </label>
+
+        <div class="password-wrap">
+          <input
+            class="form-input"
+            type="password"
+            id="password"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+            required>
+
+          <button
+            type="button"
+            class="toggle"
+            id="togglePassword">
+            Show
+          </button>
+        </div>
+
+      </div>
+
+      <div class="form-options">
+
+        <label class="remember">
+          <input type="checkbox" id="remember">
+          Remember me
+        </label>
+
+        <a href="#" id="forgotPassword">
+          Forgot password?
+        </a>
+
+      </div>
+
+      <button type="submit" class="primary-button">
+        Sign In →
+      </button>
+
+    </form>
+
+    <div class="divider">
+      OR CONTINUE WITH
+    </div>
+
+    <button
+      type="button"
+      class="secondary-button"
+      id="googleLogin">
+      G &nbsp; Continue with Google
+    </button>
+
+    <div class="message" id="message" role="status"></div>
+
+    <footer class="footer">
+
+      Don't have an account?
+      <a href="#" id="createAccount">
+        Create Account
+      </a>
+
+      <br><br>
+
+      Need access? Contact your institution administrator.
+
+      <br><br>
+
+      © 2026 Bpori. All rights reserved.
+
+    </footer>
+
+  </main>
+
+</body>
+</html>
