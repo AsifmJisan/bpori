@@ -1,168 +1,176 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#101c3a">
+  <meta name="theme-color" content="#0b3a9e">
 
   <title>Bpori | বই পড়ি</title>
   <meta name="description" content="Bpori - Your Education Management Platform">
 
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="script.js" defer></script>
 </head>
 
 <body>
 
-  <main class="container auth-container glass">
+  <!-- Decorative background -->
+  <div class="bg" aria-hidden="true">
+    <svg class="wave wave-top" viewBox="0 0 400 220" preserveAspectRatio="none">
+      <path d="M0 0H330C240 20 150 70 60 150C35 172 15 195 0 220Z" fill="#0b4fc4"/>
+      <path d="M330 0C240 20 150 70 60 150C35 172 15 195 0 220C30 175 80 120 150 75C220 30 280 12 330 0Z" fill="#f9b91c"/>
+      <path d="M150 75C220 30 280 12 330 0H390C300 14 230 40 160 90Z" fill="#4aa3ff" opacity=".7"/>
+    </svg>
+    <svg class="wave wave-bottom" viewBox="0 0 400 220" preserveAspectRatio="none">
+      <path d="M400 220H70C150 215 250 170 330 100C365 68 388 40 400 10Z" fill="#0b4fc4"/>
+      <path d="M70 220C150 215 250 170 330 100C365 68 388 40 400 10V40C380 75 350 110 310 140C240 190 160 212 70 220Z" fill="#f9b91c"/>
+    </svg>
+    <svg class="book book-right" viewBox="0 0 120 90">
+      <path d="M60 22C45 10 22 8 6 14V74C22 68 45 70 60 82C75 70 98 68 114 74V14C98 8 75 10 60 22Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M60 22V82M18 28C30 26 42 28 52 34M18 40C30 38 42 40 52 46M68 34C78 28 90 26 102 28M68 46C78 40 90 38 102 40" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+    <svg class="book book-left" viewBox="0 0 120 90">
+      <path d="M60 22C45 10 22 8 6 14V74C22 68 45 70 60 82C75 70 98 68 114 74V14C98 8 75 10 60 22Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M60 22V82M18 28C30 26 42 28 52 34M18 40C30 38 42 40 52 46M68 34C78 28 90 26 102 28M68 46C78 40 90 38 102 40" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+  </div>
+
+  <div class="portal-badge">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path d="M12 2L4 5.5V11c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5.5L12 2Z" fill="#0b4fc4"/>
+      <path d="M8.5 12.2l2.5 2.5 4.5-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    Institutional Portal
+  </div>
+
+  <main class="auth-container">
 
     <header class="brand">
 
-      <svg class="brand-logo" viewBox="0 0 120 120"
-           xmlns="http://www.w3.org/2000/svg">
+      <!-- Logo style 9: boy reading on a crescent moon -->
+      <svg class="brand-logo" viewBox="0 0 220 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bpori logo">
+        <defs>
+          <mask id="moonMask">
+            <rect width="220" height="190" fill="#fff"/>
+            <circle cx="128" cy="88" r="68" fill="#000"/>
+          </mask>
+        </defs>
 
-        <circle cx="60" cy="60" r="55"
-                fill="#ffffff" fill-opacity=".08"/>
+        <!-- crescent -->
+        <circle cx="100" cy="92" r="78" fill="#f9b91c" mask="url(#moonMask)"/>
+        <!-- swoosh -->
+        <path d="M30 150C80 168 150 160 212 138C150 150 90 150 30 150Z" fill="#f9b91c"/>
 
-        <path d="M83 12 A35 35 0 1 0 108 61
-                 A29 29 0 0 1 83 12Z"
-              fill="#FFD76A"/>
+        <!-- stars -->
+        <path d="M172 22l4 10 10 4-10 4-4 10-4-10-10-4 10-4Z" fill="#f9b91c"/>
+        <path d="M144 38l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" fill="#f9b91c"/>
+        <path d="M122 22l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="#f9b91c"/>
 
-        <path d="M27 25 L30 32 L37 35 L30 38 L27 45
-                 L24 38 L17 35 L24 32Z"
-              fill="#FFD76A"/>
-
-        <circle cx="91" cy="77" r="2" fill="#FFD76A"/>
-        <circle cx="28" cy="72" r="2" fill="#FFD76A"/>
-
-        <path d="M20 88 Q40 78 60 90
-                 Q80 78 100 88
-                 L100 105 Q80 96 60 108
-                 Q40 96 20 105Z"
-              fill="#ffffff"/>
-
-        <path d="M60 90 L60 108"
-              stroke="#D8A52F" stroke-width="2"/>
-
-        <circle cx="55" cy="54" r="9" fill="#FFD0A0"/>
-
-        <path d="M46 53 Q49 39 63 47
-                 L64 53 Q56 47 46 53Z"
-              fill="#263B60"/>
-
-        <path d="M45 66 Q57 58 69 72
-                 L73 88 L43 88Z"
-              fill="#F2B84B"/>
-
-        <path d="M45 70 L35 85 M68 72 L77 85"
-              stroke="#FFD0A0" stroke-width="5"
-              stroke-linecap="round"/>
+        <!-- boy -->
+        <g fill="#0a2a7a">
+          <circle cx="94" cy="58" r="16"/>
+          <path d="M78 52C80 38 98 36 108 46 100 44 90 46 78 52Z"/>
+          <path d="M72 80C84 70 102 74 108 88L116 116L82 124C72 108 68 94 72 80Z"/>
+          <path d="M82 114L118 108L158 124L160 134L112 132L82 128Z"/>
+          <path d="M108 84L126 96L120 104L104 94Z"/>
+          <path d="M122 80L142 86L136 102L116 96Z"/>
+        </g>
+        <path d="M130 84L138 88" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+        <path d="M28 150C70 156 120 150 160 138" fill="none" stroke="#0a2a7a" stroke-width="5" stroke-linecap="round"/>
       </svg>
 
       <div class="brand-bangla">বই পড়ি</div>
       <div class="brand-name">Bpori</div>
 
-      <p class="brand-tagline">
-        Your Education Management Platform
-      </p>
+      <p class="brand-tagline"><span>Education Management Platform</span></p>
 
     </header>
 
-    <h2 class="page-title">Welcome Back!</h2>
+    <section class="card">
 
-    <p class="page-subtitle">
-      Sign in to access your educational dashboard.
-    </p>
+      <h1 class="page-title">Welcome back!</h1>
+      <p class="page-subtitle">Sign in to access your institution’s workspace.</p>
 
-    <form id="loginForm">
+      <form id="loginForm" novalidate>
 
-      <div class="form-group">
-        <label class="form-label" for="email">
-          Email Address
-        </label>
-
-        <input
-          class="form-input"
-          type="email"
-          id="email"
-          placeholder="Enter your email"
-          autocomplete="email"
-          required>
-      </div>
-
-      <div class="form-group">
-
-        <label class="form-label" for="password">
-          Password
-        </label>
-
-        <div class="password-wrap">
-          <input
-            class="form-input"
-            type="password"
-            id="password"
-            placeholder="Enter your password"
-            autocomplete="current-password"
-            required>
-
-          <button
-            type="button"
-            class="toggle"
-            id="togglePassword">
-            Show
-          </button>
+        <div class="form-group">
+          <label class="form-label" for="email">
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="3" fill="#0a2a7a"/>
+              <path d="M4 8l8 6 8-6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Email address
+          </label>
+          <input class="form-input" type="email" id="email"
+                 placeholder="Enter your email address"
+                 autocomplete="email" required>
         </div>
 
-      </div>
+        <div class="form-group">
+          <label class="form-label" for="password">
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+              <path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="#0a2a7a" stroke-width="2.4" stroke-linecap="round"/>
+              <rect x="4" y="10" width="16" height="12" rx="3" fill="#0a2a7a"/>
+              <circle cx="12" cy="16" r="1.8" fill="#fff"/>
+            </svg>
+            Password
+          </label>
+          <div class="password-wrap">
+            <input class="form-input" type="password" id="password"
+                   placeholder="Enter your password"
+                   autocomplete="current-password" required>
+            <button type="button" class="toggle" id="togglePassword" aria-label="Show password">
+              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+                <path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12Z" fill="none" stroke="#3b4a6b" stroke-width="2.2" stroke-linejoin="round"/>
+                <circle cx="12" cy="12" r="3.6" fill="#3b4a6b"/>
+              </svg>
+            </button>
+          </div>
+        </div>
 
-      <div class="form-options">
+        <div class="form-options">
+          <label class="remember">
+            <input type="checkbox" id="remember">
+            <span>Remember me</span>
+          </label>
+          <a href="#" id="forgotPassword">Forgot password?</a>
+        </div>
 
-        <label class="remember">
-          <input type="checkbox" id="remember">
-          Remember me
-        </label>
+        <button type="submit" class="primary-button">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M3 12h11M10 8l4 4-4 4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          Sign In
+        </button>
 
-        <a href="#" id="forgotPassword">
-          Forgot password?
-        </a>
+      </form>
 
-      </div>
+      <div class="divider"><span>OR</span></div>
 
-      <button type="submit" class="primary-button">
-        Sign In →
+      <button type="button" class="secondary-button" id="googleLogin">
+        <svg viewBox="0 0 48 48" width="26" height="26" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5Z"/>
+          <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5Z"/>
+          <path fill="#FBBC05" d="M10.5 28.7c-.5-1.5-.8-3.1-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.100 0 24s.9 7.600 2.600 10.800l7.900-6.100Z"/>
+          <path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.500-5.800c-2.100 1.400-4.800 2.300-8.400 2.300-6.300 0-11.600-4.100-13.500-9.800l-7.900 6.100C6.500 42.600 14.600 48 24 48Z"/>
+        </svg>
+        Continue with Google
       </button>
 
-    </form>
+      <div class="message" id="message" role="status" aria-live="polite"></div>
 
-    <div class="divider">
-      OR CONTINUE WITH
-    </div>
+      <p class="card-note">
+        Don’t have an account?<br>
+        <a href="#" id="createAccount">Contact your institution administrator for access.</a>
+      </p>
 
-    <button
-      type="button"
-      class="secondary-button"
-      id="googleLogin">
-      G &nbsp; Continue with Google
-    </button>
-
-    <div class="message" id="message" role="status"></div>
+    </section>
 
     <footer class="footer">
-
-      Don't have an account?
-      <a href="#" id="createAccount">
-        Create Account
-      </a>
-
-      <br><br>
-
-      Need access? Contact your institution administrator.
-
-      <br><br>
-
-      © 2026 Bpori. All rights reserved.
-
+      © 2026 Bpori.com · Education Management Platform
     </footer>
 
   </main>
