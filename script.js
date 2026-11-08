@@ -1,163 +1,137 @@
+/* Bpori login page
+   Front-end behaviour only. Real sign-in is added when Supabase is connected:
+   look for the "SUPABASE" comments below. */
 
-/* ==========================================
-   BPORI - MAIN JAVASCRIPT
-   File: script.js
-   ========================================== */
+(() => {
+  "use strict";
 
-"use strict";
+  const form = document.getElementById("loginForm");
+  const email = document.getElementById("email");
+  const password = document.getElementById("password");
+  const toggle = document.getElementById("togglePassword");
+  const remember = document.getElementById("remember");
+  const forgot = document.getElementById("forgotPassword");
+  const google = document.getElementById("googleLogin");
+  const createAccount = document.getElementById("createAccount");
+  const message = document.getElementById("message");
+  const submitBtn = form.querySelector(".primary-button");
 
-// ==========================================
-// ELEMENTS
-// ==========================================
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const REMEMBER_KEY = "bpori_remembered_email";
 
-const loginForm = document.getElementById("loginForm");
-const passwordInput = document.getElementById("password");
-const togglePassword = document.getElementById("togglePassword");
-const googleLogin = document.getElementById("googleLogin");
-const forgotPassword = document.getElementById("forgotPassword");
-const createAccount = document.getElementById("createAccount");
-const messageBox = document.getElementById("message");
+  /* ---------- Helpers ---------- */
+  function show(text, type) {
+    message.textContent = text;
+    message.className = "message" + (type ? " " + type : "");
+  }
 
-// ==========================================
-// MESSAGE SYSTEM
-// ==========================================
+  function clearMessage() {
+    show("", "");
+  }
 
-function showMessage(message, type = "info") {
-  if (!messageBox) return;
+  function safeStorage(action, key, value) {
+    try {
+      if (action === "get") return localStorage.getItem(key);
+      if (action === "set") localStorage.setItem(key, value);
+      if (action === "remove") localStorage.removeItem(key);
+    } catch (_) {
+      /* storage can be blocked; the page still works without it */
+    }
+    return null;
+  }
 
-  messageBox.textContent = message;
-  messageBox.style.display = "block";
+  function setBusy(busy) {
+    submitBtn.disabled = busy;
+    google.disabled = busy;
+  }
 
-  messageBox.dataset.type = type;
+  /* ---------- Remember me (email only, never the password) ---------- */
+  const savedEmail = safeStorage("get", REMEMBER_KEY);
+  if (savedEmail) {
+    email.value = savedEmail;
+    remember.checked = true;
+  }
 
-  messageBox.setAttribute("role", "status");
-}
-
-// ==========================================
-// PASSWORD VISIBILITY
-// ==========================================
-
-if (togglePassword && passwordInput) {
-  togglePassword.addEventListener("click", () => {
-    const isHidden = passwordInput.type === "password";
-
-    passwordInput.type = isHidden ? "text" : "password";
-
-    togglePassword.textContent = isHidden ? "Hide" : "Show";
-    togglePassword.setAttribute(
-      "aria-label",
-      isHidden ? "Hide password" : "Show password"
-    );
+  /* ---------- Show / hide password ---------- */
+  toggle.addEventListener("click", () => {
+    const hidden = password.type === "password";
+    password.type = hidden ? "text" : "password";
+    toggle.setAttribute("aria-label", hidden ? "Hide password" : "Show password");
+    toggle.style.opacity = hidden ? "1" : ".8";
+    password.focus();
   });
-}
 
-// ==========================================
-// LOGIN FORM
-// ==========================================
-
-if (loginForm) {
-  loginForm.addEventListener("submit", (event) => {
+  /* ---------- Sign in ---------- */
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    clearMessage();
 
-    const email = document.getElementById("email")?.value.trim();
-    const password = passwordInput?.value;
+    const emailValue = email.value.trim();
+    const passwordValue = password.value;
 
-    if (!email || !password) {
-      showMessage("Please enter your email and password.", "error");
+    if (!EMAIL_RE.test(emailValue)) {
+      show("Enter a valid email address.", "error");
+      email.focus();
+      return;
+    }
+    if (passwordValue.length < 6) {
+      show("Enter your password (at least 6 characters).", "error");
+      password.focus();
       return;
     }
 
-    /*
-      SUPABASE INTEGRATION WILL BE ADDED HERE.
+    if (remember.checked) safeStorage("set", REMEMBER_KEY, emailValue);
+    else safeStorage("remove", REMEMBER_KEY);
 
-      Future:
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password
-      });
-    */
-
-    showMessage(
-      "Login interface is ready. Authentication is not connected yet.",
-      "info"
-    );
-  });
-}
-
-// ==========================================
-// GOOGLE LOGIN
-// ==========================================
-
-if (googleLogin) {
-  googleLogin.addEventListener("click", () => {
-
-    /*
-      SUPABASE GOOGLE OAUTH WILL BE ADDED HERE.
-
-      Future:
-      await supabase.auth.signInWithOAuth({
-        provider: "google"
-      });
-    */
-
-    showMessage(
-      "Google sign-in will be activated after Supabase setup.",
-      "info"
-    );
-  });
-}
-
-// ==========================================
-// FORGOT PASSWORD
-// ==========================================
-
-if (forgotPassword) {
-  forgotPassword.addEventListener("click", (event) => {
-    event.preventDefault();
-
-    showMessage(
-      "Password recovery will be connected through Supabase.",
-      "info"
-    );
-  });
-}
-
-// ==========================================
-// CREATE ACCOUNT
-// ==========================================
-
-if (createAccount) {
-  createAccount.addEventListener("click", (event) => {
-    event.preventDefault();
-
-    showMessage(
-      "Registration page is coming next.",
-      "info"
-    );
-  });
-}
-
-// ==========================================
-// REMEMBER ME
-// ==========================================
-
-const rememberCheckbox = document.getElementById("remember");
-
-if (rememberCheckbox) {
-  rememberCheckbox.addEventListener("change", () => {
-    if (rememberCheckbox.checked) {
-      showMessage(
-        "Remember me selected. Persistent login will be handled securely by Supabase."
-      );
+    setBusy(true);
+    try {
+      /* SUPABASE: replace this block with
+         const { error } = await supabase.auth.signInWithPassword({ email: emailValue, password: passwordValue });
+         if (error) throw error;
+         then redirect to the dashboard for the user's role. */
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      show("Prototype only: sign-in is not connected yet.", "error");
+    } catch (err) {
+      show(err.message || "Sign in failed. Check your details and try again.", "error");
+    } finally {
+      setBusy(false);
     }
   });
-}
 
-// ==========================================
-// INITIALIZATION
-// ==========================================
+  /* ---------- Forgot password ---------- */
+  forgot.addEventListener("click", (event) => {
+    event.preventDefault();
+    clearMessage();
 
-document.addEventListener("DOMContentLoaded", () => {
-  console.log("Bpori application initialized.");
-  console.log("Version: 1.0.0");
-});
+    if (!EMAIL_RE.test(email.value.trim())) {
+      show("Enter your email address first, then choose Forgot password.", "error");
+      email.focus();
+      return;
+    }
+
+    /* SUPABASE: await supabase.auth.resetPasswordForEmail(email.value.trim(),
+       { redirectTo: "https://www.bpori.com/reset-password" }); */
+    show("Prototype only: password reset is not connected yet.", "error");
+  });
+
+  /* ---------- Google ---------- */
+  google.addEventListener("click", () => {
+    clearMessage();
+    /* SUPABASE: await supabase.auth.signInWithOAuth({ provider: "google",
+       options: { redirectTo: "https://www.bpori.com/" } }); */
+    show("Prototype only: Google sign-in is not connected yet.", "error");
+  });
+
+  /* ---------- Access request ---------- */
+  createAccount.addEventListener("click", (event) => {
+    event.preventDefault();
+    show("Accounts are created by your institution administrator.", "success");
+  });
+
+  /* Clear errors as soon as the person starts correcting them */
+  [email, password].forEach((input) =>
+    input.addEventListener("input", () => {
+      if (message.classList.contains("error")) clearMessage();
+    })
+  );
+})();
