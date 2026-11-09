@@ -1,11 +1,25 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, SITE_URL } from './supabase-config.js';
 
+// "Remember me": checked = session kept in localStorage (survives browser close);
+// unchecked = sessionStorage (ends when the tab/browser closes).
+const FLAG = 'bpori_persist';
+const persistent = () => { try { return localStorage.getItem(FLAG) !== '0'; } catch { return true; } };
+const storage = {
+  getItem: (k) => { try { return sessionStorage.getItem(k) ?? localStorage.getItem(k); } catch { return null; } },
+  setItem: (k, v) => { try { const [a, b] = persistent() ? [localStorage, sessionStorage] : [sessionStorage, localStorage]; a.setItem(k, v); b.removeItem(k); } catch {} },
+  removeItem: (k) => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch {} }
+};
+export function setRemember(on) { try { localStorage.setItem(FLAG, on ? '1' : '0'); } catch {} }
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' }
+  auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' }
 });
 
-const origin = () => (location.hostname === 'localhost' ? location.origin : SITE_URL);
+// Stay on the same origin the user started on (bpori.com or www.bpori.com),
+// otherwise the PKCE login can't complete. Both must be in Supabase Redirect URLs.
+const OK_HOSTS = ['bpori.com', 'www.bpori.com', 'localhost'];
+const origin = () => (OK_HOSTS.includes(location.hostname) ? location.origin : SITE_URL);
 
 // NOTE: no role is ever sent from the client. Roles live only in user_memberships.
 export async function signUp(email, password, fullName) {

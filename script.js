@@ -1,6 +1,11 @@
 /* Bpori login page
-   Front-end behaviour only. Real sign-in is added when Supabase is connected:
-   look for the "SUPABASE" comments below. */
+   Front-end behaviour. Real authentication is handled by Supabase through auth.js.
+   index.html must load this file as: <script type="module" src="script.js"></script> */
+
+import {
+  signIn, signOut, sendPasswordReset, signInWithGoogle,
+  getSession, getMyMemberships, setRemember
+} from "./auth.js";
 
 (() => {
   "use strict";
@@ -45,6 +50,28 @@
     google.disabled = busy;
   }
 
+  /* Friendly, non-revealing error text */
+  function friendly(err) {
+    const m = (err && err.message ? err.message : "").toLowerCase();
+    if (m.includes("email not confirmed")) return "Please confirm your email first. Check your inbox for the confirmation link.";
+    if (m.includes("rate limit") || m.includes("too many")) return "Too many attempts. Please wait a few minutes and try again.";
+    if (m.includes("failed to fetch") || m.includes("network")) return "Network problem. Check your connection and try again.";
+    return "Incorrect email or password.";
+  }
+
+  /* After a successful sign-in: only people with an assigned role may continue */
+  async function afterSignIn() {
+    const memberships = await getMyMemberships();
+    if (!memberships.length) {
+      await signOut();
+      show("Your account has no access yet. Please contact your institution administrator.", "error");
+      return;
+    }
+    show("Signed in successfully.", "success");
+    /* NEXT STEP (Super Admin Dashboard requirement): redirect by role, e.g.
+       super_admin -> /admin/, institution_admin/teacher/data_entry -> their workspace. */
+  }
+
   /* ---------- Remember me (email only, never the password) ---------- */
   const savedEmail = safeStorage("get", REMEMBER_KEY);
   if (savedEmail) {
@@ -85,41 +112,48 @@
 
     setBusy(true);
     try {
-      /* SUPABASE: replace this block with
-         const { error } = await supabase.auth.signInWithPassword({ email: emailValue, password: passwordValue });
-         if (error) throw error;
-         then redirect to the dashboard for the user's role. */
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      show("Prototype only: sign-in is not connected yet.", "error");
+      setRemember(remember.checked);
+      const { error } = await signIn(emailValue, passwordValue);
+      if (error) throw error;
+      await afterSignIn();
     } catch (err) {
-      show(err.message || "Sign in failed. Check your details and try again.", "error");
+      show(friendly(err), "error");
     } finally {
       setBusy(false);
     }
   });
 
   /* ---------- Forgot password ---------- */
-  forgot.addEventListener("click", (event) => {
+  forgot.addEventListener("click", async (event) => {
     event.preventDefault();
     clearMessage();
 
-    if (!EMAIL_RE.test(email.value.trim())) {
+    const emailValue = email.value.trim();
+    if (!EMAIL_RE.test(emailValue)) {
       show("Enter your email address first, then choose Forgot password.", "error");
       email.focus();
       return;
     }
 
-    /* SUPABASE: await supabase.auth.resetPasswordForEmail(email.value.trim(),
-       { redirectTo: "https://www.bpori.com/reset-password" }); */
-    show("Prototype only: password reset is not connected yet.", "error");
+    try {
+      await sendPasswordReset(emailValue);
+    } catch (_) { /* never reveal whether the email exists */ }
+    show("If this email is registered, a password reset link has been sent.", "success");
   });
 
   /* ---------- Google ---------- */
-  google.addEventListener("click", () => {
+  google.addEventListener("click", async () => {
     clearMessage();
-    /* SUPABASE: await supabase.auth.signInWithOAuth({ provider: "google",
-       options: { redirectTo: "https://www.bpori.com/" } }); */
-    show("Prototype only: Google sign-in is not connected yet.", "error");
+    setBusy(true);
+    try {
+      setRemember(remember.checked);
+      const { error } = await signInWithGoogle();
+      if (error) throw error;
+      /* the browser now redirects to Google */
+    } catch (err) {
+      show("Google sign-in is not available right now.", "error");
+      setBusy(false);
+    }
   });
 
   /* ---------- Access request ---------- */
