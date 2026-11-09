@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bpori – যাচাই হচ্ছে…</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a1730;color:#f5e6b3;font-family:system-ui,sans-serif}</style></head>
+<body><p id="m">যাচাই করা হচ্ছে…</p>
+<script type="module">
+  import { supabase } from './auth.js';
+  // detectSessionInUrl exchanges the ?code= automatically
+  const { data: { session } } = await supabase.auth.getSession();
+  document.getElementById('m').textContent = session ? 'সফল! পাঠানো হচ্ছে…' : 'ইমেইল নিশ্চিত হয়েছে। এখন লগইন করুন।';
+  setTimeout(() => location.replace('/'), 1200);
+</script></body></html>
