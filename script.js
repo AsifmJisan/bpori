@@ -67,9 +67,8 @@ import {
       show("Your account has no access yet. Please contact your institution administrator.", "error");
       return;
     }
-    show("Signed in successfully.", "success");
-    /* NEXT STEP (Super Admin Dashboard requirement): redirect by role, e.g.
-       super_admin -> /admin/, institution_admin/teacher/data_entry -> their workspace. */
+    show("Signed in successfully. Redirecting…", "success");
+    location.replace("./dashboard.html");
   }
 
   /* ---------- Remember me (email only, never the password) ---------- */
