@@ -168,4 +168,9 @@ import {
       if (message.classList.contains("error")) clearMessage();
     })
   );
+
+  /* Check for an existing session on load (e.g., after OAuth redirect) */
+  getSession().then((session) => {
+    if (session) afterSignIn();
+  }).catch(() => {});
 })();

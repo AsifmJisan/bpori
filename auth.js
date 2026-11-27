@@ -18,7 +18,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 
 // Stay on the same origin the user started on (bpori.com or www.bpori.com),
 // otherwise the PKCE login can't complete. Both must be in Supabase Redirect URLs.
-const OK_HOSTS = ['bpori.com', 'www.bpori.com', 'localhost'];
+const OK_HOSTS = ['bpori.com', 'www.bpori.com', 'localhost', '127.0.0.1'];
 const origin = () => (OK_HOSTS.includes(location.hostname) ? location.origin : SITE_URL);
 
 // NOTE: no role is ever sent from the client. Roles live only in user_memberships.
