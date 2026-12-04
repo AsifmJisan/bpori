@@ -301,7 +301,7 @@ export async function getTenantAuthContext(
         getTenantOrThrow(normalized),
         supabase
           .from('profiles')
-          .select('full_name, email, approval_status, is_active')
+          .select('*')
           .eq('id', session.user.id)
           .maybeSingle(),
         supabase

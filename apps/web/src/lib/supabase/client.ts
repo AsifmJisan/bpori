@@ -154,18 +154,10 @@ export async function getMyProfile(): Promise<UserProfile | null> {
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, full_name, email, phone, avatar_url, approval_status, is_active')
+    .select('*')
     .eq('id', session.user.id)
-    .single();
-  if (!error) return data as UserProfile;
-
-  // Fallback before migration 0006
-  const { data: legacyData, error: legacyErr } = await supabase
-    .from('profiles')
-    .select('id, full_name, email, phone, avatar_url')
-    .eq('id', session.user.id)
-    .single();
-  return legacyErr ? null : (legacyData as UserProfile);
+    .maybeSingle();
+  return error || !data ? null : (data as UserProfile);
 }
 
 /**

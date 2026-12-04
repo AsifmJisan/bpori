@@ -303,7 +303,7 @@ export default function SuperAdminPage() {
         .limit(50),
       supabase
         .from('profiles')
-        .select('id, email, full_name, approval_status, is_active, created_at')
+        .select('*')
         .order('created_at', { ascending: false }),
       supabase.from('students').select('institution_id'),
       supabase.from('teachers').select('*', { count: 'exact', head: true }),
@@ -803,7 +803,7 @@ export default function SuperAdminPage() {
   ) {
     const supabase = getSupabaseClient();
     const session = await getSession();
-    const { error } = await supabase
+    let { error } = await supabase
       .from('profiles')
       .update({
         approval_status: nextStatus,
@@ -812,6 +812,17 @@ export default function SuperAdminPage() {
         approved_at: nextStatus === 'approved' ? new Date().toISOString() : null,
       })
       .eq('id', userId);
+    if (error && error.message.includes('is_active')) {
+      const retry = await supabase
+        .from('profiles')
+        .update({
+          approval_status: nextStatus,
+          approved_by: nextStatus === 'approved' ? session?.user.id ?? null : null,
+          approved_at: nextStatus === 'approved' ? new Date().toISOString() : null,
+        })
+        .eq('id', userId);
+      error = retry.error;
+    }
     if (error) {
       setBanner({ text: error.message, type: 'err' });
       return;
