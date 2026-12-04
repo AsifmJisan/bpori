@@ -11,6 +11,15 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.bpori.c
 const PERSIST_FLAG = 'bpori_persist';
 const OK_HOSTS = ['bpori.com', 'www.bpori.com', 'localhost', '127.0.0.1'];
 
+function isAllowedHost(hostname: string): boolean {
+  return (
+    OK_HOSTS.includes(hostname) ||
+    hostname.endsWith('.vercel.app') ||
+    hostname.endsWith('.workers.dev') ||
+    hostname.endsWith('.pages.dev')
+  );
+}
+
 function isPersistent(): boolean {
   if (typeof window === 'undefined') return true;
   try {
@@ -80,7 +89,7 @@ export function setRemember(on: boolean): void {
 
 function getRedirectOrigin(): string {
   if (typeof window === 'undefined') return SITE_URL;
-  return OK_HOSTS.includes(window.location.hostname) ? window.location.origin : SITE_URL;
+  return isAllowedHost(window.location.hostname) ? window.location.origin : SITE_URL;
 }
 
 export interface UserProfile {

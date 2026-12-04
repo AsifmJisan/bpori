@@ -2,6 +2,7 @@
   "name": "bpori-platform",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@12.14.0",
   "description": "Bpori (বই পড়ি) — Multi-Institution Education Management SaaS + FISC Portal",
   "scripts": {
     "dev": "concurrently -n web,fisc-api -c blue,cyan \"pnpm dev:web\" \"pnpm dev:fisc-api\"",
