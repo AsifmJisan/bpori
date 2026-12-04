@@ -2,7 +2,7 @@
 
 import { useParams } from 'next/navigation';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Calculator, Plus, Trash2, X } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
@@ -34,34 +34,54 @@ export default function AccountingPage() {
   const [amount, setAmount] = useState('');
   const [paidTo, setPaidTo] = useState('');
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [error, setError] = useState('');
 
-  function loadAll() {
-    tenantApiFetch<{ expenses: ExpenseItem[] }>(schoolSlug, '/finance/expenses').then((res) =>
-      setExpenses(res.expenses)
-    );
-    tenantApiFetch<Summary>(schoolSlug, '/finance/summary').then(setSummary);
-  }
+  const loadAll = useCallback(async () => {
+    if (!schoolSlug) return;
+    setError('');
+    try {
+      const [expRes, sumRes] = await Promise.all([
+        tenantApiFetch<{ expenses: ExpenseItem[] }>(schoolSlug, '/finance/expenses'),
+        tenantApiFetch<Summary>(schoolSlug, '/finance/summary'),
+      ]);
+      setExpenses(expRes.expenses);
+      setSummary(sumRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load accounting ledger.');
+    }
+  }, [schoolSlug]);
 
   useEffect(() => {
     loadAll();
-  }, []);
+  }, [loadAll]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    await tenantApiFetch(schoolSlug, '/finance/expenses', {
-      method: 'POST',
-      body: JSON.stringify({ title, category, amount: Number(amount), paidTo, expenseDate }),
-    });
-    setModalOpen(false);
-    setTitle('');
-    setAmount('');
-    setPaidTo('');
-    loadAll();
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, '/finance/expenses', {
+        method: 'POST',
+        body: JSON.stringify({ title, category, amount: Number(amount), paidTo, expenseDate }),
+      });
+      setModalOpen(false);
+      setTitle('');
+      setAmount('');
+      setPaidTo('');
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record expense.');
+    }
   }
 
   async function handleDelete(id: string) {
-    await tenantApiFetch(schoolSlug, `/finance/expenses/${id}`, { method: 'DELETE' });
-    loadAll();
+    if (!window.confirm('Delete this expense voucher?')) return;
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/finance/expenses/${id}`, { method: 'DELETE' });
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete expense.');
+    }
   }
 
   const netBalance = (summary?.totalCollected ?? 0) - (summary?.totalExpense ?? 0);
@@ -69,6 +89,11 @@ export default function AccountingPage() {
   return (
     <AppShell>
       <div className="space-y-6">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">

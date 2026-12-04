@@ -19,6 +19,7 @@ import {
   type PrintableReceipt,
   type PrintableSchool,
 } from '@/components/tenant/PrintableDocuments';
+import { useTenant } from '@/lib/tenant/context';
 import { tenantApiFetch, formatBDT, formatDateShort, tenantHref } from '@/lib/tenant/api';
 
 interface PaymentRow extends PrintableReceipt {
@@ -28,23 +29,36 @@ interface PaymentRow extends PrintableReceipt {
 
 export default function TransactionsPage() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
+  const { school: tenantSchool } = useTenant();
   const [payments, setPayments] = useState<PaymentRow[]>([]);
-  const [school, setSchool] = useState<PrintableSchool | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [previewMode, setPreviewMode] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const school: PrintableSchool | null = tenantSchool
+    ? {
+        schoolName: tenantSchool.schoolName,
+        address: tenantSchool.address,
+        phone: tenantSchool.phone,
+        website: tenantSchool.website,
+        establishedYear: tenantSchool.establishedYear,
+      }
+    : null;
 
   useEffect(() => {
-    Promise.all([
-      tenantApiFetch<{ payments: PaymentRow[] }>(schoolSlug, '/finance/payments'),
-      tenantApiFetch<{ settings: PrintableSchool | null }>(schoolSlug, '/public/landing'),
-    ])
-      .then(([payRes, pubRes]) => {
+    if (!schoolSlug) return;
+    setLoading(true);
+    setError('');
+    tenantApiFetch<{ payments: PaymentRow[] }>(schoolSlug, '/finance/payments')
+      .then((payRes) => {
         setPayments(payRes.payments);
-        setSchool(pubRes.settings);
       })
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'Unable to load payment transactions.')
+      )
       .finally(() => setLoading(false));
-  }, []);
+  }, [schoolSlug]);
 
   function toggleOne(id: string) {
     setSelectedIds((prev) =>
@@ -109,6 +123,11 @@ export default function TransactionsPage() {
   return (
     <AppShell>
       <div className="space-y-5">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">

@@ -1,4 +1,93 @@
+import type { Session } from '@supabase/supabase-js';
 import { getSession, getSupabaseClient } from '@/lib/supabase/client';
+
+export class TenantAuthError extends Error {
+  code: 'UNAUTHENTICATED' | 'FORBIDDEN' | 'INACTIVE' | 'NOT_FOUND';
+  constructor(
+    code: 'UNAUTHENTICATED' | 'FORBIDDEN' | 'INACTIVE' | 'NOT_FOUND',
+    message: string
+  ) {
+    super(message);
+    this.name = 'TenantAuthError';
+    this.code = code;
+  }
+}
+
+export interface TenantAuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  isSuperAdmin: boolean;
+  permissions: Record<string, boolean>;
+  avatarInitials: string;
+}
+
+export interface TenantSchoolSummary {
+  id: string;
+  slug: string;
+  schoolName: string;
+  shortName: string;
+  tagline: string;
+  address: string;
+  phone: string;
+  email: string;
+  website: string;
+  establishedYear: string;
+  currentSession: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  principalName: string;
+  principalMessage: string;
+  admissionOpen: boolean;
+  status: string;
+}
+
+export interface TenantAuthContext {
+  user: TenantAuthUser;
+  school: TenantSchoolSummary;
+  institution: TenantInstitution;
+}
+
+const CACHE_TTL_MS = 60_000;
+let sessionCache: { session: Session; expiresAt: number } | null = null;
+let inFlightSession: Promise<Session | null> | null = null;
+const tenantCache = new Map<string, { data: TenantInstitution; expiresAt: number }>();
+const inFlightTenant = new Map<string, Promise<TenantInstitution>>();
+const authContextCache = new Map<string, { data: TenantAuthContext; expiresAt: number }>();
+const inFlightAuthContext = new Map<string, Promise<TenantAuthContext>>();
+let authListenerBound = false;
+
+export function clearTenantCache(slug?: string): void {
+  if (slug) {
+    const key = slug.toLowerCase().trim();
+    tenantCache.delete(key);
+    inFlightTenant.delete(key);
+    for (const k of Array.from(authContextCache.keys())) {
+      if (k.endsWith(`:${key}`)) authContextCache.delete(k);
+    }
+    for (const k of Array.from(inFlightAuthContext.keys())) {
+      if (k.endsWith(`:${key}`)) inFlightAuthContext.delete(k);
+    }
+    return;
+  }
+  sessionCache = null;
+  inFlightSession = null;
+  tenantCache.clear();
+  inFlightTenant.clear();
+  authContextCache.clear();
+  inFlightAuthContext.clear();
+}
+
+function bindAuthCacheInvalidation(): void {
+  if (authListenerBound || typeof window === 'undefined') return;
+  authListenerBound = true;
+  getSupabaseClient().auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT' || event === 'USER_UPDATED' || event === 'SIGNED_IN') {
+      clearTenantCache();
+    }
+  });
+}
 
 export function tenantHref(schoolSlug: string, path = ''): string {
   const base = `/${schoolSlug}`;
@@ -91,31 +180,235 @@ async function resolveStorageUrl(pathOrUrl: string | null | undefined): Promise<
   return data?.signedUrl ?? '';
 }
 
-async function getTenantOrThrow(slug: string): Promise<TenantInstitution> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('institutions')
-    .select('*')
-    .eq('slug', slug.toLowerCase().trim())
-    .maybeSingle();
-
-  if (error) throw new Error(error.message);
-  if (!data) throw new Error('Institution not found or access denied');
-  return mapInstitution(data as Record<string, unknown>);
+async function getCachedSession(): Promise<Session | null> {
+  bindAuthCacheInvalidation();
+  const now = Date.now();
+  if (sessionCache && sessionCache.expiresAt > now) {
+    return sessionCache.session;
+  }
+  if (!inFlightSession) {
+    inFlightSession = getSession()
+      .then((s) => {
+        if (s) {
+          sessionCache = { session: s, expiresAt: Date.now() + 30_000 };
+        } else {
+          sessionCache = null;
+        }
+        return s;
+      })
+      .finally(() => {
+        inFlightSession = null;
+      });
+  }
+  return inFlightSession;
 }
 
-async function requireAuthenticatedSession(slug: string) {
-  const session = await getSession();
+async function getTenantOrThrow(slug: string): Promise<TenantInstitution> {
+  const normalized = slug.toLowerCase().trim();
+  const now = Date.now();
+  const cached = tenantCache.get(normalized);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+  const existing = inFlightTenant.get(normalized);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('institutions')
+      .select('*')
+      .eq('slug', normalized)
+      .maybeSingle();
+
+    if (error) throw new Error(error.message);
+    if (!data) {
+      throw new TenantAuthError('NOT_FOUND', 'Institution not found or access denied');
+    }
+    const inst = mapInstitution(data as Record<string, unknown>);
+    tenantCache.set(normalized, { data: inst, expiresAt: Date.now() + CACHE_TTL_MS });
+    return inst;
+  })().finally(() => {
+    inFlightTenant.delete(normalized);
+  });
+
+  inFlightTenant.set(normalized, promise);
+  return promise;
+}
+
+async function requireAuthenticatedSession(slug: string): Promise<Session> {
+  const session = await getCachedSession();
   if (!session) {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname;
-      if (!p.startsWith(`/${slug}/login`) && !p.startsWith(`/${slug}/school`) && !p.startsWith(`/${slug}/verify`)) {
-        window.location.href = `/${slug}/login`;
+      if (
+        !p.startsWith(`/${slug}/login`) &&
+        !p.startsWith(`/${slug}/school`) &&
+        !p.startsWith(`/${slug}/verify`)
+      ) {
+        window.location.replace(`/${slug}/login`);
       }
     }
-    throw new Error('Authentication required');
+    throw new TenantAuthError('UNAUTHENTICATED', 'Authentication required');
   }
   return session;
+}
+
+function toSchoolSummary(inst: TenantInstitution): TenantSchoolSummary {
+  return {
+    id: inst.id,
+    slug: inst.slug,
+    schoolName: inst.name,
+    shortName: inst.shortName,
+    tagline: inst.tagline,
+    address: inst.address,
+    phone: inst.phone,
+    email: inst.email,
+    website: inst.website || `https://bpori.com/${inst.slug}`,
+    establishedYear: inst.establishedYear || '2026',
+    currentSession: inst.currentSession,
+    heroTitle: inst.heroTitle,
+    heroSubtitle: inst.heroSubtitle,
+    principalName: inst.principalName,
+    principalMessage: inst.principalMessage,
+    admissionOpen: inst.admissionOpen,
+    status: inst.status,
+  };
+}
+
+export async function getTenantAuthContext(
+  schoolSlug: string,
+  options?: { force?: boolean; redirectOnUnauth?: boolean }
+): Promise<TenantAuthContext> {
+  const normalized = schoolSlug.toLowerCase().trim();
+  const session = await getCachedSession();
+  if (!session) {
+    if (options?.redirectOnUnauth && typeof window !== 'undefined') {
+      const p = window.location.pathname;
+      if (
+        !p.startsWith(`/${normalized}/login`) &&
+        !p.startsWith(`/${normalized}/school`) &&
+        !p.startsWith(`/${normalized}/verify`)
+      ) {
+        window.location.replace(`/${normalized}/login`);
+      }
+    }
+    throw new TenantAuthError('UNAUTHENTICATED', 'Please sign in to access this school portal.');
+  }
+
+  const cacheKey = `${session.user.id}:${normalized}`;
+  if (!options?.force) {
+    const cached = authContextCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    const pending = inFlightAuthContext.get(cacheKey);
+    if (pending) return pending;
+  }
+
+  const promise = (async (): Promise<TenantAuthContext> => {
+    const supabase = getSupabaseClient();
+    const [inst, { data: profile, error: profErr }, { data: sa, error: saErr }] =
+      await Promise.all([
+        getTenantOrThrow(normalized),
+        supabase
+          .from('profiles')
+          .select('full_name, email, approval_status, is_active')
+          .eq('id', session.user.id)
+          .maybeSingle(),
+        supabase
+          .from('platform_admins')
+          .select('is_active')
+          .eq('user_id', session.user.id)
+          .eq('is_active', true)
+          .maybeSingle(),
+      ]);
+
+    if (profErr) throw new Error(profErr.message);
+    if (saErr) throw new Error(saErr.message);
+
+    if (
+      profile?.is_active === false ||
+      profile?.approval_status === 'suspended' ||
+      profile?.approval_status === 'rejected'
+    ) {
+      throw new TenantAuthError(
+        'FORBIDDEN',
+        'Your Bpori account has been suspended or deactivated.'
+      );
+    }
+
+    const isSuperAdmin = Boolean(sa?.is_active);
+    const { data: im, error: imErr } = await supabase
+      .from('institution_members')
+      .select('role, is_active, permissions')
+      .eq('institution_id', inst.id)
+      .eq('user_id', session.user.id)
+      .maybeSingle();
+
+    if (imErr) throw new Error(imErr.message);
+
+    if (!isSuperAdmin) {
+      if (profile?.approval_status === 'pending' && !im?.is_active) {
+        throw new TenantAuthError(
+          'FORBIDDEN',
+          'Your account is pending approval by the Bpori Super Admin.'
+        );
+      }
+      if (!im || !im.is_active) {
+        throw new TenantAuthError(
+          'FORBIDDEN',
+          'You do not have an active role in this institution.'
+        );
+      }
+      if (inst.status !== 'active') {
+        throw new TenantAuthError(
+          'INACTIVE',
+          `This institution portal is currently ${inst.status}. Please contact Bpori support.`
+        );
+      }
+    }
+
+    const name =
+      (profile?.full_name && profile.full_name.trim()) ||
+      (session.user.user_metadata?.full_name as string | undefined) ||
+      session.user.email?.split('@')[0] ||
+      'Administrator';
+    const role = isSuperAdmin ? 'super_admin' : im?.role ?? 'staff';
+    const rawPerms =
+      im?.permissions && typeof im.permissions === 'object'
+        ? (im.permissions as Record<string, boolean>)
+        : {};
+    const initials =
+      String(name)
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part: string) => part[0]?.toUpperCase() ?? '')
+        .join('') || 'AD';
+
+    const ctx: TenantAuthContext = {
+      user: {
+        id: session.user.id,
+        name,
+        email: session.user.email ?? '',
+        role,
+        isSuperAdmin,
+        permissions: rawPerms,
+        avatarInitials: initials,
+      },
+      school: toSchoolSummary(inst),
+      institution: inst,
+    };
+
+    authContextCache.set(cacheKey, { data: ctx, expiresAt: Date.now() + CACHE_TTL_MS });
+    return ctx;
+  })().finally(() => {
+    inFlightAuthContext.delete(cacheKey);
+  });
+
+  inFlightAuthContext.set(cacheKey, promise);
+  return promise;
 }
 
 function parseBody(options?: RequestInit): Record<string, unknown> {
@@ -223,44 +516,20 @@ export async function tenantApiFetch<T = unknown>(
 
   // ---------------- AUTH ROUTES ----------------
   if (pathname === '/auth/logout' && method === 'POST') {
+    clearTenantCache();
     await supabase.auth.signOut();
     return { ok: true } as T;
   }
 
-  const session = await requireAuthenticatedSession(schoolSlug);
-  const inst = await getTenantOrThrow(schoolSlug);
-  const instId = inst.id;
-
   if (pathname === '/auth/me' && method === 'GET') {
-    const [{ data: profile }, { data: sa }, { data: im }] = await Promise.all([
-      supabase.from('profiles').select('full_name, email').eq('id', session.user.id).maybeSingle(),
-      supabase.from('platform_admins').select('is_active').eq('user_id', session.user.id).eq('is_active', true).maybeSingle(),
-      supabase.from('institution_members').select('role').eq('institution_id', instId).eq('user_id', session.user.id).eq('is_active', true).maybeSingle(),
-    ]);
-    const name =
-      (profile?.full_name && profile.full_name.trim()) ||
-      (session.user.user_metadata?.full_name as string | undefined) ||
-      session.user.email?.split('@')[0] ||
-      'Administrator';
-    const role = sa ? 'super_admin' : im?.role ?? 'member';
-    const initials =
-      String(name)
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part: string) => part[0]?.toUpperCase() ?? '')
-        .join('') || 'AD';
-
-    return {
-      user: {
-        id: session.user.id,
-        name,
-        email: session.user.email ?? '',
-        role,
-        avatarInitials: initials,
-      },
-    } as T;
+    const ctx = await getTenantAuthContext(schoolSlug);
+    return { user: ctx.user, school: ctx.school } as T;
   }
+
+  const session = await requireAuthenticatedSession(schoolSlug);
+  const ctx = await getTenantAuthContext(schoolSlug);
+  const inst = ctx.institution;
+  const instId = inst.id;
 
   // ---------------- SETTINGS & NOTICES ----------------
   if (pathname === '/public/settings' && method === 'PATCH') {
@@ -287,7 +556,27 @@ export async function tenantApiFetch<T = unknown>(
       .select('*')
       .single();
     if (error) throw new Error(error.message);
+    clearTenantCache(schoolSlug);
     return { settings: mapInstitution(data as Record<string, unknown>) } as T;
+  }
+
+  if (pathname === '/public/notices' && method === 'GET') {
+    const { data, error } = await supabase
+      .from('notices')
+      .select('id, title, content, category, published_at, is_published')
+      .eq('institution_id', instId)
+      .order('published_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return {
+      notices: (data ?? []).map((n) => ({
+        id: n.id,
+        title: n.title,
+        content: n.content,
+        category: n.category,
+        publishedAt: n.published_at,
+        isPublished: n.is_published,
+      })),
+    } as T;
   }
 
   if (pathname === '/public/notices' && method === 'POST') {
@@ -323,9 +612,8 @@ export async function tenantApiFetch<T = unknown>(
     const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
 
     const [
-      { count: studentsCount },
-      { data: classRows },
-      { data: studentClassRows },
+      { data: classRows, error: clsErr },
+      { data: studentClassRows, error: stErr },
       { count: teachersCount },
       { count: pendingAdmissions },
       { data: feeRows },
@@ -335,7 +623,6 @@ export async function tenantApiFetch<T = unknown>(
       { data: noticeRows },
       { data: attRows },
     ] = await Promise.all([
-      supabase.from('students').select('*', { count: 'exact', head: true }).eq('institution_id', instId).eq('status', 'active'),
       supabase.from('classes').select('id, name, category, sort_order, monthly_fee').eq('institution_id', instId).order('sort_order'),
       supabase.from('students').select('class_id').eq('institution_id', instId).eq('status', 'active'),
       supabase.from('teachers').select('*', { count: 'exact', head: true }).eq('institution_id', instId),
@@ -347,7 +634,10 @@ export async function tenantApiFetch<T = unknown>(
       supabase.from('notices').select('id, title, content, category, published_at').eq('institution_id', instId).eq('is_published', true).order('published_at', { ascending: false }).limit(4),
       supabase.from('attendance').select('status').eq('institution_id', instId).eq('attendance_date', todayStr).eq('target_type', 'student'),
     ]);
+    if (clsErr) throw new Error(clsErr.message);
+    if (stErr) throw new Error(stErr.message);
 
+    const studentsCount = (studentClassRows ?? []).length;
     const classCountMap = new Map<string, number>();
     for (const s of studentClassRows ?? []) {
       classCountMap.set(s.class_id, (classCountMap.get(s.class_id) ?? 0) + 1);
@@ -1268,7 +1558,6 @@ export async function tenantApiFetch<T = unknown>(
 
   if (pathname === '/academics/exams' && method === 'POST') {
     const b = parseBody(options);
-    // Attach to first class if classId not explicitly passed in quick modal
     let classId = b.classId ? String(b.classId) : '';
     if (!classId) {
       const { data: firstCls } = await supabase.from('classes').select('id').eq('institution_id', instId).limit(1).maybeSingle();
@@ -1276,13 +1565,30 @@ export async function tenantApiFetch<T = unknown>(
       classId = firstCls.id;
     }
 
+    const rawTerm = String(b.term ?? '').toLowerCase();
+    const mappedType = rawTerm.includes('first')
+      ? 'first_term'
+      : rawTerm.includes('second')
+      ? 'second_term'
+      : rawTerm.includes('half')
+      ? 'half_yearly'
+      : rawTerm.includes('annual') || rawTerm.includes('final')
+      ? 'annual'
+      : rawTerm.includes('model')
+      ? 'model_test'
+      : rawTerm.includes('week')
+      ? 'weekly'
+      : rawTerm.includes('test')
+      ? 'test'
+      : 'term';
+
     const { data, error } = await supabase
       .from('examinations')
       .insert({
         institution_id: instId,
         class_id: classId,
         name: String(b.title ?? ''),
-        exam_type: 'term',
+        exam_type: mappedType,
         start_date: String(b.startDate ?? new Date().toISOString().slice(0, 10)),
         end_date: String(b.endDate ?? new Date().toISOString().slice(0, 10)),
       })
@@ -1290,6 +1596,164 @@ export async function tenantApiFetch<T = unknown>(
       .single();
     if (error) throw new Error(error.message);
     return { exam: data } as T;
+  }
+
+  if (pathname.match(/^\/academics\/exams\/[^/]+$/) && method === 'DELETE') {
+    const examId = pathname.split('/')[3];
+    const { error } = await supabase
+      .from('examinations')
+      .delete()
+      .eq('id', examId)
+      .eq('institution_id', instId);
+    if (error) throw new Error(error.message);
+    return { ok: true } as T;
+  }
+
+  if (pathname.match(/^\/academics\/exams\/[^/]+\/schedules$/) && method === 'POST') {
+    const examId = pathname.split('/')[3];
+    const b = parseBody(options);
+    const { data, error } = await supabase
+      .from('exam_schedules')
+      .insert({
+        institution_id: instId,
+        examination_id: examId,
+        class_id: String(b.classId ?? ''),
+        subject_name: String(b.subject ?? ''),
+        exam_date: String(b.examDate ?? new Date().toISOString().slice(0, 10)),
+        start_time: String(b.startTime ?? '10:00 AM'),
+        end_time: String(b.endTime ?? '01:00 PM'),
+        room: String(b.room ?? 'Main Hall'),
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return { schedule: data } as T;
+  }
+
+  if (pathname.startsWith('/academics/exams/schedules/') && method === 'DELETE') {
+    const scheduleId = pathname.replace('/academics/exams/schedules/', '');
+    const { error } = await supabase
+      .from('exam_schedules')
+      .delete()
+      .eq('id', scheduleId)
+      .eq('institution_id', instId);
+    if (error) throw new Error(error.message);
+    return { ok: true } as T;
+  }
+
+  if (pathname.match(/^\/academics\/exams\/[^/]+\/marks$/) && method === 'POST') {
+    const examId = pathname.split('/')[3];
+    const b = parseBody(options);
+    const studentId = String(b.studentId ?? '').trim();
+    const subjectName = String(b.subject ?? '').trim();
+    const fullMarks = Number(b.fullMarks ?? 100);
+    const marksObtained = Number(b.marksObtained ?? 0);
+
+    if (!studentId || !subjectName) {
+      throw new Error('Student and subject are required.');
+    }
+    if (!Number.isFinite(fullMarks) || fullMarks <= 0) {
+      throw new Error('Full marks must be greater than 0.');
+    }
+    if (!Number.isFinite(marksObtained) || marksObtained < 0 || marksObtained > fullMarks) {
+      throw new Error(`Obtained marks must be between 0 and ${fullMarks}.`);
+    }
+
+    const { data: studentRow, error: stuErr } = await supabase
+      .from('students')
+      .select('id, class_id')
+      .eq('id', studentId)
+      .eq('institution_id', instId)
+      .maybeSingle();
+    if (stuErr) throw new Error(stuErr.message);
+    if (!studentRow) throw new Error('Student not found in this institution.');
+
+    let { data: subj } = await supabase
+      .from('subjects')
+      .select('id')
+      .eq('institution_id', instId)
+      .eq('class_id', studentRow.class_id)
+      .ilike('name', subjectName)
+      .maybeSingle();
+
+    if (!subj) {
+      const { data: createdSubj, error: subjErr } = await supabase
+        .from('subjects')
+        .insert({
+          institution_id: instId,
+          class_id: studentRow.class_id,
+          name: subjectName,
+          max_marks: Math.round(fullMarks),
+          pass_marks: Math.round(fullMarks * 0.33),
+        })
+        .select('id')
+        .single();
+      if (subjErr) throw new Error(subjErr.message);
+      subj = createdSubj;
+    }
+
+    let { data: examSubj } = await supabase
+      .from('exam_subjects')
+      .select('id, full_marks')
+      .eq('institution_id', instId)
+      .eq('examination_id', examId)
+      .eq('subject_id', subj.id)
+      .maybeSingle();
+
+    if (!examSubj) {
+      const { data: createdEs, error: esErr } = await supabase
+        .from('exam_subjects')
+        .insert({
+          institution_id: instId,
+          examination_id: examId,
+          subject_id: subj.id,
+          full_marks: Math.round(fullMarks),
+          pass_marks: Math.round(fullMarks * 0.33),
+        })
+        .select('id, full_marks')
+        .single();
+      if (esErr) throw new Error(esErr.message);
+      examSubj = createdEs;
+    }
+
+    const pct = (marksObtained / Number(examSubj.full_marks || fullMarks)) * 100;
+    const [grade, gpa] =
+      pct >= 80
+        ? ['A+', 5.0]
+        : pct >= 70
+        ? ['A', 4.0]
+        : pct >= 60
+        ? ['A-', 3.5]
+        : pct >= 50
+        ? ['B', 3.0]
+        : pct >= 40
+        ? ['C', 2.0]
+        : pct >= 33
+        ? ['D', 1.0]
+        : ['F', 0.0];
+
+    const { data: savedMark, error: markErr } = await supabase
+      .from('marks')
+      .upsert(
+        {
+          institution_id: instId,
+          examination_id: examId,
+          exam_subject_id: examSubj.id,
+          student_id: studentId,
+          marks_obtained: marksObtained,
+          practical_marks: 0,
+          grade,
+          gpa,
+          status: 'published',
+          entered_by: session.user.id,
+          edited_by: session.user.id,
+        },
+        { onConflict: 'exam_subject_id,student_id' }
+      )
+      .select('*')
+      .single();
+    if (markErr) throw new Error(markErr.message);
+    return { mark: savedMark } as T;
   }
 
   if (pathname.match(/^\/academics\/exams\/[^/]+\/results$/) && method === 'GET') {
@@ -1385,6 +1849,10 @@ export async function tenantApiFetch<T = unknown>(
 
   if (pathname === '/finance/dues/previous' && method === 'POST') {
     const b = parseBody(options);
+    const dueAmount = Number(b.amount ?? 0);
+    if (!Number.isFinite(dueAmount) || dueAmount <= 0) {
+      throw new Error('Due amount must be greater than 0.');
+    }
     const { data, error } = await supabase
       .from('fee_records')
       .insert({
@@ -1393,7 +1861,7 @@ export async function tenantApiFetch<T = unknown>(
         title: String(b.title ?? 'Previous Arrears / Due'),
         category: 'previous_due',
         billing_month: new Date().toISOString().slice(0, 7),
-        amount: Number(b.amount ?? 0),
+        amount: dueAmount,
         paid_amount: 0,
         status: 'unpaid',
       })
@@ -1440,13 +1908,18 @@ export async function tenantApiFetch<T = unknown>(
     const methodName = String(b.method ?? 'cash');
     const notes = String(b.notes ?? '');
 
-    const { data: openInvoices } = await supabase
+    if (!studentId || !Number.isFinite(payAmount) || payAmount <= 0) {
+      throw new Error('Please enter a valid payment amount greater than 0.');
+    }
+
+    const { data: openInvoices, error: invReadErr } = await supabase
       .from('fee_records')
       .select('*')
       .eq('institution_id', instId)
       .eq('student_id', studentId)
       .neq('status', 'paid')
       .order('created_at', { ascending: true });
+    if (invReadErr) throw new Error(invReadErr.message);
 
     let remaining = payAmount;
     let primaryInvoiceId: string | null = null;
@@ -1460,7 +1933,7 @@ export async function tenantApiFetch<T = unknown>(
 
       const apply = Math.min(remaining, due);
       const newPaid = paid + apply;
-      await supabase
+      const { error: updErr } = await supabase
         .from('fee_records')
         .update({
           paid_amount: newPaid,
@@ -1468,6 +1941,7 @@ export async function tenantApiFetch<T = unknown>(
         })
         .eq('id', inv.id)
         .eq('institution_id', instId);
+      if (updErr) throw new Error(updErr.message);
       remaining -= apply;
     }
 

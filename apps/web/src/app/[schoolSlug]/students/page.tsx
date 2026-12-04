@@ -63,19 +63,24 @@ function StudentsContent() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes').then((res) => {
-      setClasses(res.classes);
-      if (res.classes.length > 0 && !formClassId) {
-        setFormClassId(String(res.classes[0].id));
-        if (res.classes[0].sections[0]) {
-          setFormSectionId(String(res.classes[0].sections[0].id));
+    if (!schoolSlug) return;
+    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes')
+      .then((res) => {
+        setClasses(res.classes);
+        if (res.classes.length > 0) {
+          setFormClassId((prev) => prev || String(res.classes[0].id));
+          if (res.classes[0].sections[0]) {
+            setFormSectionId((prev) => prev || String(res.classes[0].sections[0].id));
+          }
         }
-      }
-    });
-  }, [formClassId]);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load classes'));
+  }, [schoolSlug]);
 
   const loadStudents = useCallback(() => {
+    if (!schoolSlug) return;
     setLoading(true);
+    setError('');
     const params = new URLSearchParams();
     if (search.trim()) params.set('search', search.trim());
     if (classId !== 'all') params.set('classId', classId);
@@ -83,9 +88,9 @@ function StudentsContent() {
 
     tenantApiFetch<{ students: StudentRow[] }>(schoolSlug, `/students?${params.toString()}`)
       .then((res) => setStudents(res.students))
-      .catch(() => {})
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load students'))
       .finally(() => setLoading(false));
-  }, [search, classId, sectionId]);
+  }, [schoolSlug, search, classId, sectionId]);
 
   useEffect(() => {
     const timer = setTimeout(loadStudents, 180);
@@ -149,6 +154,12 @@ function StudentsContent() {
           <span>Add Student</span>
         </button>
       </div>
+
+      {error && !modalOpen && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
 
       {/* Filters */}
       <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">

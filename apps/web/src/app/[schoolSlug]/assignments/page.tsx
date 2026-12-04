@@ -2,7 +2,7 @@
 
 import { useParams } from 'next/navigation';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ClipboardList, Plus, Trash2, Calendar, X } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
@@ -35,51 +35,79 @@ export default function AssignmentsPage() {
   const [teacherName, setTeacherName] = useState('');
   const [dueDate, setDueDate] = useState(new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
+  const [error, setError] = useState('');
 
-  function loadAll() {
-    tenantApiFetch<{ assignments: AssignmentItem[] }>(schoolSlug, '/academics/assignments').then((res) =>
-      setList(res.assignments)
-    );
-  }
+  const loadAll = useCallback(async () => {
+    if (!schoolSlug) return;
+    setError('');
+    try {
+      const res = await tenantApiFetch<{ assignments: AssignmentItem[] }>(
+        schoolSlug,
+        '/academics/assignments'
+      );
+      setList(res.assignments);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load assignments.');
+    }
+  }, [schoolSlug]);
 
   useEffect(() => {
+    if (!schoolSlug) return;
     loadAll();
-    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes').then((res) => {
-      setClasses(res.classes);
-      if (res.classes[0]) setClassId(String(res.classes[0].id));
-    });
-  }, []);
+    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes')
+      .then((res) => {
+        setClasses(res.classes);
+        if (res.classes[0]) setClassId((prev) => prev || String(res.classes[0].id));
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load classes.'));
+  }, [schoolSlug, loadAll]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!classId) return;
-    await tenantApiFetch(schoolSlug, '/academics/assignments', {
-      method: 'POST',
-      body: JSON.stringify({
-        title,
-        classId: classId,
-        subject,
-        teacherName,
-        dueDate,
-        description,
-      }),
-    });
-    setModalOpen(false);
-    setTitle('');
-    setSubject('');
-    setTeacherName('');
-    setDescription('');
-    loadAll();
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, '/academics/assignments', {
+        method: 'POST',
+        body: JSON.stringify({
+          title,
+          classId: classId,
+          subject,
+          teacherName,
+          dueDate,
+          description,
+        }),
+      });
+      setModalOpen(false);
+      setTitle('');
+      setSubject('');
+      setTeacherName('');
+      setDescription('');
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to publish assignment.');
+    }
   }
 
   async function handleDelete(id: string) {
-    await tenantApiFetch(schoolSlug, `/academics/assignments/${id}`, { method: 'DELETE' });
-    loadAll();
+    if (!window.confirm('Delete this assignment?')) return;
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/assignments/${id}`, { method: 'DELETE' });
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete assignment.');
+    }
   }
 
   return (
     <AppShell>
       <div className="space-y-5">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">Assignments</h1>

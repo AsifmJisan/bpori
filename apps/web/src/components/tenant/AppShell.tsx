@@ -27,131 +27,64 @@ import {
   Languages,
   ExternalLink,
   ArrowLeft,
+  KeyRound,
+  ShieldAlert,
+  Loader2,
 } from 'lucide-react';
 import { SchoolCrest } from './SchoolCrest';
+import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
 import { useLang } from '@/lib/tenant/i18n';
-import { tenantApiFetch, tenantHref } from '@/lib/tenant/api';
+import { useTenant } from '@/lib/tenant/context';
+import {
+  clearTenantCache,
+  tenantApiFetch,
+  tenantHref,
+  type TenantAuthUser,
+  type TenantSchoolSummary,
+} from '@/lib/tenant/api';
+import { signOut } from '@/lib/supabase/client';
 
-interface UserInfo {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  avatarInitials: string;
+interface NavItem {
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
 }
 
-interface SchoolSummary {
-  schoolName: string;
-  shortName: string;
-  address: string;
-  establishedYear?: string;
+interface NavGroup {
+  label: string;
+  items: NavItem[];
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
-  const params = useParams<{ schoolSlug: string }>();
-  const schoolSlug = params?.schoolSlug ?? '';
-  const pathname = usePathname();
-  const router = useRouter();
-  const { lang, setLang, t } = useLang();
+interface SidebarContentProps {
+  school: TenantSchoolSummary | null;
+  user: TenantAuthUser | null;
+  navGroups: NavGroup[];
+  schoolSlug: string;
+  portalLabel: string;
+  signOutLabel: string;
+  isActive: (targetHref: string) => boolean;
+  onCloseDrawer: () => void;
+  onOpenChangePassword: () => void;
+  onLogout: () => void;
+}
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [user, setUser] = useState<UserInfo | null>(null);
-  const [school, setSchool] = useState<SchoolSummary | null>(null);
-  const [lookupOpen, setLookupOpen] = useState(false);
-  const [lookupQuery, setLookupQuery] = useState('');
-  const [lookupError, setLookupError] = useState('');
-  const [lookupLoading, setLookupLoading] = useState(false);
-
-  useEffect(() => {
-    if (!schoolSlug) return;
-    tenantApiFetch<{ user: UserInfo }>(schoolSlug, '/auth/me')
-      .then((res) => setUser(res.user))
-      .catch(() => {});
-    tenantApiFetch<{ settings: SchoolSummary | null }>(schoolSlug, '/public/landing')
-      .then((res) => {
-        if (res.settings) setSchool(res.settings);
-      })
-      .catch(() => {});
-  }, [schoolSlug]);
-
-  useEffect(() => {
-    setDrawerOpen(false);
-  }, [pathname]);
-
-  const href = (sub: string) => tenantHref(schoolSlug, sub);
-
-  const navGroups = [
-    {
-      label: 'Overview',
-      items: [
-        { href: href('/'), label: t('dashboard'), icon: LayoutDashboard },
-        { href: href('/students'), label: t('students'), icon: Users },
-        { href: href('/admissions'), label: t('admission'), icon: UserPlus },
-        { href: href('/admit-cards'), label: t('admitCard'), icon: IdCard },
-      ],
-    },
-    {
-      label: 'Academics',
-      items: [
-        { href: href('/attendance'), label: t('attendance'), icon: CalendarCheck },
-        { href: href('/assignments'), label: t('assignments'), icon: ClipboardList },
-        { href: href('/exams'), label: t('exams'), icon: FileText },
-        { href: href('/teachers'), label: t('teachers'), icon: GraduationCap },
-        { href: href('/staff'), label: t('staffManage'), icon: Briefcase },
-      ],
-    },
-    {
-      label: 'Finance & Accounts',
-      items: [
-        { href: href('/finance'), label: t('finance'), icon: Wallet },
-        { href: href('/payments'), label: t('payment'), icon: CreditCard },
-        { href: href('/transactions'), label: t('transactions'), icon: ArrowLeftRight },
-        { href: href('/accounting'), label: t('accounting'), icon: Calculator },
-      ],
-    },
-    {
-      label: 'Configuration',
-      items: [
-        { href: href('/settings'), label: t('academicSettings'), icon: Settings },
-        { href: href('/school'), label: t('landingPage'), icon: Globe },
-      ],
-    },
-  ];
-
-  async function handleLogout() {
-    await tenantApiFetch(schoolSlug, '/auth/logout', { method: 'POST' }).catch(() => {});
-    router.push(href('/login'));
-  }
-
-  async function handleQuickLookup(e: React.FormEvent) {
-    e.preventDefault();
-    if (!lookupQuery.trim()) return;
-    setLookupLoading(true);
-    setLookupError('');
-    try {
-      const res = await tenantApiFetch<{ student: { id: string } }>(
-        schoolSlug,
-        `/students/lookup?q=${encodeURIComponent(lookupQuery.trim())}`
-      );
-      setLookupOpen(false);
-      setLookupQuery('');
-      router.push(href(`/students/${res.student.id}`));
-    } catch (err) {
-      setLookupError(err instanceof Error ? err.message : 'Student not found');
-    } finally {
-      setLookupLoading(false);
-    }
-  }
-
-  const isActive = (targetHref: string) => {
-    if (targetHref === href('/')) return pathname === href('/');
-    return pathname.startsWith(targetHref);
-  };
-
-  const SidebarContent = () => (
+function SidebarContent({
+  school,
+  user,
+  navGroups,
+  schoolSlug,
+  portalLabel,
+  signOutLabel,
+  isActive,
+  onCloseDrawer,
+  onOpenChangePassword,
+  onLogout,
+}: SidebarContentProps) {
+  const homeHref = tenantHref(schoolSlug, '/');
+  return (
     <div className="flex h-full flex-col border-r border-slate-800/80 bg-[#0b1120] text-slate-200">
       <div className="flex items-center justify-between border-b border-slate-800/90 px-5 py-4">
-        <Link href={href('/')} className="flex items-center gap-3 min-w-0">
+        <Link href={homeHref} className="flex min-w-0 items-center gap-3">
           <SchoolCrest
             className="h-9 w-9 shrink-0"
             shortCode={school?.shortName}
@@ -159,7 +92,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           />
           <div className="min-w-0 leading-tight">
             <div className="truncate text-sm font-bold tracking-tight text-white">
-              {school?.shortName || t('schoolPortal')}
+              {school?.shortName || portalLabel}
             </div>
             <div className="truncate text-[11px] font-medium text-slate-400">
               {school?.schoolName || 'Management System'}
@@ -167,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </Link>
         <button
-          onClick={() => setDrawerOpen(false)}
+          onClick={onCloseDrawer}
           className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white lg:hidden"
           aria-label="Close menu"
         >
@@ -220,8 +153,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Bpori Platform Dashboard</span>
         </Link>
-        <div className="flex items-center justify-between rounded-xl bg-slate-900/90 p-2.5 ring-1 ring-slate-800">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-1 rounded-xl bg-slate-900/90 p-2.5 ring-1 ring-slate-800">
+          <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-xs font-bold text-sky-400 ring-1 ring-slate-700">
               {user?.avatarInitials ?? 'AD'}
             </div>
@@ -230,26 +163,203 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {user?.name ?? 'Administrator'}
               </div>
               <div className="truncate text-[11px] capitalize text-slate-400">
-                {user?.role?.replace('_', ' ') ?? 'Admin'}
+                {user?.role?.replace('_', ' ') ?? 'Member'}
               </div>
             </div>
           </div>
-          <button
-            onClick={handleLogout}
-            title={t('signOut')}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onOpenChangePassword}
+              title="Change Password"
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-sky-400"
+            >
+              <KeyRound className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              title={signOutLabel}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
   );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const params = useParams<{ schoolSlug: string }>();
+  const schoolSlug = params?.schoolSlug ?? '';
+  const pathname = usePathname() ?? '';
+  const router = useRouter();
+  const { lang, setLang, t } = useLang();
+  const { status, user, school, errorMessage, hasPermission } = useTenant();
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupError, setLookupError] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [pwModalOpen, setPwModalOpen] = useState(false);
+
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (status === 'unauthenticated' && schoolSlug) {
+      router.replace(tenantHref(schoolSlug, '/login'));
+    }
+  }, [status, schoolSlug, router]);
+
+  async function handleLogout() {
+    clearTenantCache();
+    await signOut().catch(() => {});
+    router.replace(tenantHref(schoolSlug, '/login'));
+  }
+
+  if (status === 'loading' || status === 'unauthenticated') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f8fafc] px-4">
+        <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-blue-700" />
+          <h2 className="text-sm font-bold text-slate-900">
+            {status === 'unauthenticated' ? 'Redirecting to Sign In…' : 'Verifying Portal Access…'}
+          </h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Checking your authenticated Bpori session and institution permissions.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'forbidden' || status === 'inactive' || status === 'not_found') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f8fafc] px-4">
+        <div className="w-full max-w-md rounded-2xl border border-rose-200 bg-white p-7 text-center shadow-lg">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-700">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-extrabold text-slate-900">
+            {status === 'not_found'
+              ? 'Institution Not Found'
+              : status === 'inactive'
+              ? 'Portal Inactive'
+              : 'Access Restricted'}
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            {errorMessage || 'You do not have permission to access this institution portal.'}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            <Link
+              href="/dashboard"
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            >
+              Bpori Dashboard
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Sign Out &amp; Switch Account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const href = (sub: string) => tenantHref(schoolSlug, sub);
+  const canFinance = hasPermission('manage_payments') || hasPermission('view_reports');
+
+  const navGroups: NavGroup[] = [
+    {
+      label: 'Overview',
+      items: [
+        { href: href('/'), label: t('dashboard'), icon: LayoutDashboard },
+        { href: href('/students'), label: t('students'), icon: Users },
+        { href: href('/admissions'), label: t('admission'), icon: UserPlus },
+        { href: href('/admit-cards'), label: t('admitCard'), icon: IdCard },
+      ],
+    },
+    {
+      label: 'Academics',
+      items: [
+        { href: href('/attendance'), label: t('attendance'), icon: CalendarCheck },
+        { href: href('/assignments'), label: t('assignments'), icon: ClipboardList },
+        { href: href('/exams'), label: t('exams'), icon: FileText },
+        { href: href('/teachers'), label: t('teachers'), icon: GraduationCap },
+        { href: href('/staff'), label: t('staffManage'), icon: Briefcase },
+      ],
+    },
+    ...(canFinance
+      ? [
+          {
+            label: 'Finance & Accounts',
+            items: [
+              { href: href('/finance'), label: t('finance'), icon: Wallet },
+              { href: href('/payments'), label: t('payment'), icon: CreditCard },
+              { href: href('/transactions'), label: t('transactions'), icon: ArrowLeftRight },
+              { href: href('/accounting'), label: t('accounting'), icon: Calculator },
+            ],
+          },
+        ]
+      : []),
+    {
+      label: 'Configuration',
+      items: [
+        { href: href('/settings'), label: t('academicSettings'), icon: Settings },
+        { href: href('/school'), label: t('landingPage'), icon: Globe },
+      ],
+    },
+  ];
+
+  async function handleQuickLookup(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lookupQuery.trim()) return;
+    setLookupLoading(true);
+    setLookupError('');
+    try {
+      const res = await tenantApiFetch<{ student: { id: string } }>(
+        schoolSlug,
+        `/students/lookup?q=${encodeURIComponent(lookupQuery.trim())}`
+      );
+      setLookupOpen(false);
+      setLookupQuery('');
+      router.push(href(`/students/${res.student.id}`));
+    } catch (err) {
+      setLookupError(err instanceof Error ? err.message : 'Student not found');
+    } finally {
+      setLookupLoading(false);
+    }
+  }
+
+  const isActive = (targetHref: string) => {
+    if (targetHref === href('/')) return pathname === href('/');
+    return pathname.startsWith(targetHref);
+  };
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-900">
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">
-        <SidebarContent />
+        <SidebarContent
+          school={school}
+          user={user}
+          navGroups={navGroups}
+          schoolSlug={schoolSlug}
+          portalLabel={t('schoolPortal')}
+          signOutLabel={t('signOut')}
+          isActive={isActive}
+          onCloseDrawer={() => setDrawerOpen(false)}
+          onOpenChangePassword={() => setPwModalOpen(true)}
+          onLogout={handleLogout}
+        />
       </aside>
 
       {drawerOpen && (
@@ -259,7 +369,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => setDrawerOpen(false)}
           />
           <div className="animate-slide-in-left relative z-10 w-72 max-w-[82vw] shadow-2xl">
-            <SidebarContent />
+            <SidebarContent
+              school={school}
+              user={user}
+              navGroups={navGroups}
+              schoolSlug={schoolSlug}
+              portalLabel={t('schoolPortal')}
+              signOutLabel={t('signOut')}
+              isActive={isActive}
+              onCloseDrawer={() => setDrawerOpen(false)}
+              onOpenChangePassword={() => {
+                setDrawerOpen(false);
+                setPwModalOpen(true);
+              }}
+              onLogout={handleLogout}
+            />
           </div>
         </div>
       )}
@@ -267,7 +391,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen flex-col lg:pl-64 print:pl-0">
         <header className="no-print sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 backdrop-blur-md">
           <div className="mx-auto flex h-15 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex min-w-0 items-center gap-2.5">
               <button
                 onClick={() => setDrawerOpen(true)}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 lg:hidden"
@@ -275,13 +399,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <Menu className="h-5 w-5" />
               </button>
-              <div className="flex items-center gap-2 lg:hidden min-w-0">
+              <div className="flex min-w-0 items-center gap-2 lg:hidden">
                 <SchoolCrest
                   className="h-8 w-8 shrink-0"
                   shortCode={school?.shortName}
                   year={school?.establishedYear}
                 />
-                <div className="leading-tight min-w-0">
+                <div className="min-w-0 leading-tight">
                   <div className="truncate text-sm font-bold text-slate-900">
                     {school?.shortName || 'Portal'}
                   </div>
@@ -326,6 +450,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span>Public Site</span>
               </Link>
 
+              <button
+                type="button"
+                onClick={() => setPwModalOpen(true)}
+                title="Change Password"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-slate-500" />
+                <span className="hidden xl:inline">Password</span>
+              </button>
+
               <div className="flex items-center gap-2 rounded-lg border border-slate-200/90 bg-slate-50/70 py-1 pl-1.5 pr-2.5">
                 <div className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-900 text-[11px] font-bold text-white">
                   {user?.avatarInitials ?? 'AD'}
@@ -335,7 +469,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {user?.name ?? 'Administrator'}
                   </div>
                   <div className="text-[10px] capitalize text-slate-500">
-                    {user?.role?.replace('_', ' ') ?? 'Admin'}
+                    {user?.role?.replace('_', ' ') ?? 'Member'}
                   </div>
                 </div>
               </div>
@@ -343,7 +477,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="animate-fade-up mx-auto w-full max-w-7xl flex-1 px-3 py-4 pb-24 sm:px-6 sm:py-6 lg:pb-8 print:p-0">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 pb-24 sm:px-6 sm:py-6 lg:pb-8 print:p-0">
           {children}
         </main>
       </div>
@@ -354,7 +488,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             { href: href('/'), label: 'Home', icon: LayoutDashboard },
             { href: href('/students'), label: 'Students', icon: Users },
             { href: href('/admit-cards'), label: 'Admit', icon: IdCard },
-            { href: href('/finance'), label: 'Finance', icon: Wallet },
+            ...(canFinance
+              ? [{ href: href('/finance'), label: 'Finance', icon: Wallet }]
+              : [{ href: href('/attendance'), label: 'Attend', icon: CalendarCheck }]),
           ].map((tab) => {
             const Icon = tab.icon;
             const active = isActive(tab.href);
@@ -445,6 +581,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       )}
+
+      <ChangePasswordModal open={pwModalOpen} onClose={() => setPwModalOpen(false)} />
     </div>
   );
 }

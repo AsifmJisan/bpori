@@ -2,8 +2,8 @@
 
 import { useParams } from 'next/navigation';
 
-import React, { useEffect, useState } from 'react';
-import { Briefcase, Phone, Clock, Plus, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Briefcase, Phone, Clock, Plus, X, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
 
@@ -28,38 +28,67 @@ export default function StaffPage() {
   const [department, setDepartment] = useState('Administration');
   const [phone, setPhone] = useState('');
   const [salary, setSalary] = useState('');
+  const [error, setError] = useState('');
 
-  function loadAll() {
-    tenantApiFetch<{ staff: StaffItem[] }>(schoolSlug, '/academics/staff').then((res) => setStaff(res.staff));
-  }
+  const loadAll = useCallback(async () => {
+    if (!schoolSlug) return;
+    setError('');
+    try {
+      const res = await tenantApiFetch<{ staff: StaffItem[] }>(schoolSlug, '/academics/staff');
+      setStaff(res.staff);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load staff list.');
+    }
+  }, [schoolSlug]);
 
   useEffect(() => {
     loadAll();
-  }, []);
+  }, [loadAll]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    await tenantApiFetch(schoolSlug, '/academics/staff', {
-      method: 'POST',
-      body: JSON.stringify({
-        name,
-        role,
-        department,
-        phone,
-        salary: Number(salary) || 0,
-      }),
-    });
-    setModalOpen(false);
-    setName('');
-    setRole('');
-    setPhone('');
-    setSalary('');
-    loadAll();
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, '/academics/staff', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          role,
+          department,
+          phone,
+          salary: Number(salary) || 0,
+        }),
+      });
+      setModalOpen(false);
+      setName('');
+      setRole('');
+      setPhone('');
+      setSalary('');
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add staff member.');
+    }
+  }
+
+  async function handleDelete(id: string, staffName: string) {
+    if (!window.confirm(`Remove staff member "${staffName}"?`)) return;
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/staff/${id}`, { method: 'DELETE' });
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove staff member.');
+    }
   }
 
   return (
     <AppShell>
       <div className="space-y-5">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
@@ -100,9 +129,19 @@ export default function StaffPage() {
                       <div className="text-xs font-semibold text-blue-700">{s.role}</div>
                     </div>
                   </div>
-                  <span className="font-mono-num rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                    {s.employeeCode}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono-num rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                      {s.employeeCode}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(s.id, s.name)}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                      title="Remove staff"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="mt-4 space-y-1.5 text-xs text-slate-600">
                   <div>Department: {s.department}</div>

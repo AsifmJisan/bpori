@@ -36,24 +36,29 @@ function PaymentsContent() {
   const [receipt, setReceipt] = useState<PrintableReceipt | null>(null);
   const [school, setSchool] = useState<PrintableSchool | null>(null);
   const [fullPreview, setFullPreview] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    tenantApiFetch<{ students: StudentOption[] }>(schoolSlug, '/students').then((res) => {
-      setStudents(res.students);
-      if (initialStudentId) {
-        const match = res.students.find((s) => String(s.id) === initialStudentId);
-        if (match) {
-          setSelectedId(String(match.id));
-          setAmount(Number(match.totalDue) > 0 ? String(Number(match.totalDue)) : '');
+    if (!schoolSlug) return;
+    setError('');
+    tenantApiFetch<{ students: StudentOption[] }>(schoolSlug, '/students')
+      .then((res) => {
+        setStudents(res.students);
+        if (initialStudentId) {
+          const match = res.students.find((s) => String(s.id) === initialStudentId);
+          if (match) {
+            setSelectedId(String(match.id));
+            setAmount(Number(match.totalDue) > 0 ? String(Number(match.totalDue)) : '');
+          }
+        } else if (res.students[0]) {
+          setSelectedId(String(res.students[0].id));
+          setAmount(
+            Number(res.students[0].totalDue) > 0 ? String(Number(res.students[0].totalDue)) : ''
+          );
         }
-      } else if (res.students[0]) {
-        setSelectedId(String(res.students[0].id));
-        setAmount(
-          Number(res.students[0].totalDue) > 0 ? String(Number(res.students[0].totalDue)) : ''
-        );
-      }
-    });
-  }, [initialStudentId]);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load students.'));
+  }, [schoolSlug, initialStudentId]);
 
   const filteredStudents = students.filter((s) => {
     if (!filter.trim()) return true;
@@ -70,6 +75,11 @@ function PaymentsContent() {
   async function handleCollect(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStudent) return;
+    if (!(Number(amount) > 0)) {
+      setError('Payment amount must be greater than 0.');
+      return;
+    }
+    setError('');
     setSubmitting(true);
     try {
       const res = await tenantApiFetch<{
@@ -108,6 +118,8 @@ function PaymentsContent() {
       setFullPreview(true);
       const refreshed = await tenantApiFetch<{ students: StudentOption[] }>(schoolSlug, '/students');
       setStudents(refreshed.students);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record payment.');
     } finally {
       setSubmitting(false);
     }
@@ -146,6 +158,11 @@ function PaymentsContent() {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="no-print rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
       <div className="no-print">
         <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">Collect Payment</h1>
         <p className="text-xs text-slate-500 sm:text-sm">

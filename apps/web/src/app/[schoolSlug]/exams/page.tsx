@@ -2,9 +2,9 @@
 
 import { useParams } from 'next/navigation';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { FileText, Calendar, Award, IdCard, Plus, X } from 'lucide-react';
+import { FileText, Calendar, Award, IdCard, Plus, X, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { tenantApiFetch, tenantHref } from '@/lib/tenant/api';
 
@@ -41,51 +41,190 @@ interface ResultItem {
   grade: string;
 }
 
+interface ClassOption {
+  id: string;
+  name: string;
+}
+
+interface StudentOption {
+  id: string;
+  studentCode: string;
+  name: string;
+  roll: string;
+  className: string;
+}
+
 export default function ExamsPage() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
   const today = new Date().toISOString().slice(0, 10);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [results, setResults] = useState<ResultItem[]>([]);
+  const [classes, setClasses] = useState<ClassOption[]>([]);
+  const [students, setStudents] = useState<StudentOption[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [routineModalOpen, setRoutineModalOpen] = useState(false);
+  const [marksModalOpen, setMarksModalOpen] = useState(false);
+  const [error, setError] = useState('');
 
   const [title, setTitle] = useState('');
   const [term, setTerm] = useState('Final Term');
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
 
-  function loadExams() {
-    tenantApiFetch<{ exams: ExamItem[]; schedules: ScheduleItem[] }>(schoolSlug, '/academics/exams').then((res) => {
+  // Add Routine state
+  const [schClassId, setSchClassId] = useState('');
+  const [schSubject, setSchSubject] = useState('');
+  const [schDate, setSchDate] = useState(today);
+  const [schStart, setSchStart] = useState('10:00 AM');
+  const [schEnd, setSchEnd] = useState('01:00 PM');
+  const [schRoom, setSchRoom] = useState('Main Hall');
+
+  // Enter Marks state
+  const [markStudentId, setMarkStudentId] = useState('');
+  const [markSubject, setMarkSubject] = useState('');
+  const [markObtained, setMarkObtained] = useState('');
+  const [markFull, setMarkFull] = useState('100');
+
+  const loadExams = useCallback(async () => {
+    if (!schoolSlug) return;
+    setError('');
+    try {
+      const res = await tenantApiFetch<{ exams: ExamItem[]; schedules: ScheduleItem[] }>(
+        schoolSlug,
+        '/academics/exams'
+      );
       setExams(res.exams);
       setSchedules(res.schedules);
-      if (!selectedExamId && res.exams[0]) {
-        setSelectedExamId(res.exams[0].id);
-      }
-    });
-  }
+      setSelectedExamId((prev) => prev || res.exams[0]?.id || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load examinations.');
+    }
+  }, [schoolSlug]);
+
+  const loadResults = useCallback(async () => {
+    if (!schoolSlug || !selectedExamId) return;
+    try {
+      const res = await tenantApiFetch<{ results: ResultItem[] }>(
+        schoolSlug,
+        `/academics/exams/${selectedExamId}/results`
+      );
+      setResults(res.results);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load exam results.');
+    }
+  }, [schoolSlug, selectedExamId]);
 
   useEffect(() => {
+    if (!schoolSlug) return;
     loadExams();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    Promise.all([
+      tenantApiFetch<{ classes: ClassOption[] }>(schoolSlug, '/academics/classes'),
+      tenantApiFetch<{ students: StudentOption[] }>(schoolSlug, '/students'),
+    ])
+      .then(([clsRes, stRes]) => {
+        setClasses(clsRes.classes);
+        setStudents(stRes.students);
+        if (clsRes.classes[0]) setSchClassId((prev) => prev || String(clsRes.classes[0].id));
+        if (stRes.students[0]) setMarkStudentId((prev) => prev || String(stRes.students[0].id));
+      })
+      .catch(() => {});
+  }, [schoolSlug, loadExams]);
 
   useEffect(() => {
-    if (!selectedExamId) return;
-    tenantApiFetch<{ results: ResultItem[] }>(schoolSlug, `/academics/exams/${selectedExamId}/results`).then((res) =>
-      setResults(res.results)
-    );
-  }, [selectedExamId]);
+    loadResults();
+  }, [loadResults]);
 
   async function handleCreateExam(e: React.FormEvent) {
     e.preventDefault();
-    await tenantApiFetch(schoolSlug, '/academics/exams', {
-      method: 'POST',
-      body: JSON.stringify({ title, term, startDate, endDate }),
-    });
-    setModalOpen(false);
-    setTitle('');
-    loadExams();
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, '/academics/exams', {
+        method: 'POST',
+        body: JSON.stringify({ title, term, startDate, endDate, classId: schClassId || undefined }),
+      });
+      setModalOpen(false);
+      setTitle('');
+      loadExams();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create exam.');
+    }
+  }
+
+  async function handleDeleteExam(examId: string, examTitle: string) {
+    if (!window.confirm(`Delete examination "${examTitle}"? All linked schedules and marks will also be removed.`)) {
+      return;
+    }
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/exams/${examId}`, { method: 'DELETE' });
+      setSelectedExamId(null);
+      setResults([]);
+      loadExams();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete exam.');
+    }
+  }
+
+  async function handleAddRoutine(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedExamId || !schClassId) return;
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/exams/${selectedExamId}/schedules`, {
+        method: 'POST',
+        body: JSON.stringify({
+          classId: schClassId,
+          subject: schSubject,
+          examDate: schDate,
+          startTime: schStart,
+          endTime: schEnd,
+          room: schRoom,
+        }),
+      });
+      setRoutineModalOpen(false);
+      setSchSubject('');
+      loadExams();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add routine entry.');
+    }
+  }
+
+  async function handleDeleteRoutine(scheduleId: string) {
+    if (!window.confirm('Delete this routine entry?')) return;
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/exams/schedules/${scheduleId}`, {
+        method: 'DELETE',
+      });
+      loadExams();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete routine entry.');
+    }
+  }
+
+  async function handleEnterMarks(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedExamId || !markStudentId) return;
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/exams/${selectedExamId}/marks`, {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: markStudentId,
+          subject: markSubject,
+          marksObtained: Number(markObtained),
+          fullMarks: Number(markFull) || 100,
+        }),
+      });
+      setMarksModalOpen(false);
+      setMarkSubject('');
+      setMarkObtained('');
+      loadResults();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save marks.');
+    }
   }
 
   const activeSchedules = schedules.filter((s) => s.examId === selectedExamId);
@@ -93,6 +232,11 @@ export default function ExamsPage() {
   return (
     <AppShell>
       <div className="space-y-6">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
@@ -143,9 +287,23 @@ export default function ExamsPage() {
                 >
                   <div className="flex items-center justify-between">
                     <FileText className="h-4 w-4 text-slate-700" />
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                      {ex.status}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                        {ex.status}
+                      </span>
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteExam(ex.id, ex.title);
+                        }}
+                        className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                        title="Delete exam"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
                   </div>
                   <div className="mt-2 text-sm font-bold text-slate-900">{ex.title}</div>
                   <div className="mt-0.5 text-xs text-slate-500">
@@ -157,11 +315,21 @@ export default function ExamsPage() {
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                <div className="mb-3 flex items-center gap-2">
-                  <Calendar className="h-4 w-4 text-slate-700" />
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Exam Routine &amp; Hall Schedule
-                  </h2>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-slate-700" />
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Exam Routine &amp; Hall Schedule
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRoutineModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Routine</span>
+                  </button>
                 </div>
                 {activeSchedules.length === 0 ? (
                   <p className="py-6 text-center text-xs text-slate-400">
@@ -172,7 +340,7 @@ export default function ExamsPage() {
                     {activeSchedules.map((sc) => (
                       <div
                         key={sc.id}
-                        className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5 text-xs"
                       >
                         <div>
                           <div className="font-bold text-slate-900">{sc.subject}</div>
@@ -180,13 +348,23 @@ export default function ExamsPage() {
                             {sc.className} • {sc.room}
                           </div>
                         </div>
-                        <div className="text-right">
-                          <div className="font-mono-num font-bold text-blue-700">
-                            {sc.examDate}
+                        <div className="flex items-center gap-2.5">
+                          <div className="text-right">
+                            <div className="font-mono-num font-bold text-blue-700">
+                              {sc.examDate}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {sc.startTime} - {sc.endTime}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500">
-                            {sc.startTime} - {sc.endTime}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRoutine(sc.id)}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                            title="Delete routine entry"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -195,9 +373,19 @@ export default function ExamsPage() {
               </div>
 
               <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                <div className="mb-3 flex items-center gap-2">
-                  <Award className="h-4 w-4 text-emerald-700" />
-                  <h2 className="text-sm font-bold text-slate-900">Published Results</h2>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Award className="h-4 w-4 text-emerald-700" />
+                    <h2 className="text-sm font-bold text-slate-900">Published Results</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMarksModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Enter Marks</span>
+                  </button>
                 </div>
                 {results.length === 0 ? (
                   <p className="py-6 text-center text-xs text-slate-400">
@@ -276,6 +464,134 @@ export default function ExamsPage() {
                   className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
                 >
                   Save Exam
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {routineModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+            <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">Add Exam Routine Entry</h2>
+                <button onClick={() => setRoutineModalOpen(false)} className="text-slate-400">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={handleAddRoutine} className="space-y-3">
+                <select
+                  required
+                  value={schClassId}
+                  onChange={(e) => setSchClassId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  required
+                  value={schSubject}
+                  onChange={(e) => setSchSubject(e.target.value)}
+                  placeholder="Subject Name (e.g. Mathematics) *"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                />
+                <input
+                  type="date"
+                  required
+                  value={schDate}
+                  onChange={(e) => setSchDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    value={schStart}
+                    onChange={(e) => setSchStart(e.target.value)}
+                    placeholder="Start (e.g. 10:00 AM)"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                  <input
+                    value={schEnd}
+                    onChange={(e) => setSchEnd(e.target.value)}
+                    placeholder="End (e.g. 01:00 PM)"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <input
+                  value={schRoom}
+                  onChange={(e) => setSchRoom(e.target.value)}
+                  placeholder="Room / Hall"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  Save Routine Entry
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {marksModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+            <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">Enter / Publish Student Marks</h2>
+                <button onClick={() => setMarksModalOpen(false)} className="text-slate-400">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={handleEnterMarks} className="space-y-3">
+                <select
+                  required
+                  value={markStudentId}
+                  onChange={(e) => setMarkStudentId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                >
+                  {students.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.studentCode} — {st.name} ({st.className})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  required
+                  value={markSubject}
+                  onChange={(e) => setMarkSubject(e.target.value)}
+                  placeholder="Subject (e.g. English) *"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="0.5"
+                    value={markObtained}
+                    onChange={(e) => setMarkObtained(e.target.value)}
+                    placeholder="Marks Obtained *"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    value={markFull}
+                    onChange={(e) => setMarkFull(e.target.value)}
+                    placeholder="Full Marks (100)"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-emerald-700 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"
+                >
+                  Save &amp; Publish Result
                 </button>
               </form>
             </div>

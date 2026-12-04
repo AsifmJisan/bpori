@@ -2,7 +2,7 @@
 
 import { useParams } from 'next/navigation';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { UserPlus, CheckCircle2, Clock, XCircle, GraduationCap, X } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
@@ -40,33 +40,51 @@ export default function AdmissionsPage() {
   const [previousSchool, setPreviousSchool] = useState('');
   const [gender, setGender] = useState('Male');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
-  function loadAll() {
-    tenantApiFetch<{ admissions: AdmissionItem[] }>(schoolSlug, '/academics/admissions').then((res) =>
-      setList(res.admissions)
-    );
-  }
+  const loadAll = useCallback(async () => {
+    if (!schoolSlug) return;
+    setError('');
+    try {
+      const res = await tenantApiFetch<{ admissions: AdmissionItem[] }>(
+        schoolSlug,
+        '/academics/admissions'
+      );
+      setList(res.admissions);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load admissions.');
+    }
+  }, [schoolSlug]);
 
   useEffect(() => {
+    if (!schoolSlug) return;
     loadAll();
-    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes').then((res) => {
-      setClasses(res.classes);
-      if (res.classes[0]) setApplyingClassId(String(res.classes[0].id));
-    });
-  }, []);
+    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes')
+      .then((res) => {
+        setClasses(res.classes);
+        if (res.classes[0]) setApplyingClassId((prev) => prev || String(res.classes[0].id));
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load classes.'));
+  }, [schoolSlug, loadAll]);
 
   async function updateStatus(id: string, status: string) {
-    await tenantApiFetch(schoolSlug, `/academics/admissions/${id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status }),
-    });
-    loadAll();
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/admissions/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update admission status.');
+    }
   }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!applyingClassId) return;
     setSaving(true);
+    setError('');
     try {
       await tenantApiFetch(schoolSlug, '/academics/admissions', {
         method: 'POST',
@@ -85,6 +103,8 @@ export default function AdmissionsPage() {
       setGuardianPhone('');
       setPreviousSchool('');
       loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create admission application.');
     } finally {
       setSaving(false);
     }
@@ -93,6 +113,11 @@ export default function AdmissionsPage() {
   return (
     <AppShell>
       <div className="space-y-5">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">

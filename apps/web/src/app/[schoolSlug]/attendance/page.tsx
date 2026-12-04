@@ -31,31 +31,39 @@ export default function AttendancePage() {
   const [records, setRecords] = useState<AttendanceStudent[]>([]);
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
+  const [error, setError] = useState('');
 
   const loadAttendance = useCallback(
     (cId = classId, sId = sectionId, d = date) => {
-      if (!cId) return;
+      if (!schoolSlug || !cId) return;
+      setError('');
       const params = new URLSearchParams({ classId: cId, date: d });
       if (sId !== 'all') params.set('sectionId', sId);
-      tenantApiFetch<{ records: AttendanceStudent[] }>(schoolSlug, `/academics/attendance?${params.toString()}`).then(
-        (res) => setRecords(res.records)
-      );
+      tenantApiFetch<{ records: AttendanceStudent[] }>(
+        schoolSlug,
+        `/academics/attendance?${params.toString()}`
+      )
+        .then((res) => setRecords(res.records))
+        .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load attendance.'));
     },
-    [classId, sectionId, date]
+    [schoolSlug, classId, sectionId, date]
   );
 
   useEffect(() => {
-    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes').then((res) => {
-      setClasses(res.classes);
-      const def = res.classes[0];
-      if (def) {
-        const cId = String(def.id);
-        setClassId(cId);
-        loadAttendance(cId, 'all', date);
-      }
-    });
+    if (!schoolSlug) return;
+    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes')
+      .then((res) => {
+        setClasses(res.classes);
+        const def = res.classes[0];
+        if (def) {
+          const cId = String(def.id);
+          setClassId(cId);
+          loadAttendance(cId, 'all', date);
+        }
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load classes.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [schoolSlug]);
 
   function setStatus(studentId: string, status: 'present' | 'absent' | 'late') {
     setRecords((prev) =>
@@ -70,6 +78,7 @@ export default function AttendancePage() {
   async function saveAttendance() {
     setSaving(true);
     setSavedToast(false);
+    setError('');
     try {
       await tenantApiFetch(schoolSlug, '/academics/attendance/bulk', {
         method: 'POST',
@@ -85,6 +94,8 @@ export default function AttendancePage() {
       });
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 3000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save attendance.');
     } finally {
       setSaving(false);
     }
@@ -98,6 +109,11 @@ export default function AttendancePage() {
   return (
     <AppShell>
       <div className="space-y-5">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">

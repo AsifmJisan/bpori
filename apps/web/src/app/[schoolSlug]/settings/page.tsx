@@ -2,10 +2,12 @@
 
 import { useParams } from 'next/navigation';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Settings, Plus, Globe, Save, Bell, Trash2 } from 'lucide-react';
+import { Settings, Plus, Globe, Save, Bell, Trash2, KeyRound } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
+import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
+import { useTenant } from '@/lib/tenant/context';
 import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
 
 interface ClassItem {
@@ -26,6 +28,7 @@ interface NoticeItem {
 
 export default function SettingsPage() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
+  const { school, user, refreshContext } = useTenant();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [notices, setNotices] = useState<NoticeItem[]>([]);
   const [schoolName, setSchoolName] = useState('');
@@ -36,6 +39,8 @@ export default function SettingsPage() {
   const [principalMessage, setPrincipalMessage] = useState('');
   const [admissionOpen, setAdmissionOpen] = useState(true);
   const [savedMsg, setSavedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [pwModalOpen, setPwModalOpen] = useState(false);
 
   const [newClassName, setNewClassName] = useState('');
   const [newClassCategory, setNewClassCategory] = useState<'standard' | 'coaching'>('standard');
@@ -43,90 +48,122 @@ export default function SettingsPage() {
   const [newNoticeTitle, setNewNoticeTitle] = useState('');
   const [newNoticeContent, setNewNoticeContent] = useState('');
 
-  function loadAll() {
-    tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes').then((res) =>
-      setClasses(res.classes)
-    );
-    tenantApiFetch<{
-      settings: {
-        schoolName: string;
-        tagline: string;
-        phone: string;
-        address: string;
-        principalName: string;
-        principalMessage: string;
-        admissionOpen: boolean;
-      } | null;
-      notices: NoticeItem[];
-    }>(schoolSlug, '/public/landing').then((res) => {
-      if (res.settings) {
-        setSchoolName(res.settings.schoolName);
-        setTagline(res.settings.tagline);
-        setPhone(res.settings.phone);
-        setAddress(res.settings.address);
-        setPrincipalName(res.settings.principalName);
-        setPrincipalMessage(res.settings.principalMessage);
-        setAdmissionOpen(res.settings.admissionOpen);
-      }
-      setNotices(res.notices);
-    });
-  }
+  useEffect(() => {
+    if (!school) return;
+    setSchoolName(school.schoolName);
+    setTagline(school.tagline);
+    setPhone(school.phone);
+    setAddress(school.address);
+    setPrincipalName(school.principalName);
+    setPrincipalMessage(school.principalMessage);
+    setAdmissionOpen(school.admissionOpen);
+  }, [school]);
+
+  const loadAll = useCallback(async () => {
+    if (!schoolSlug) return;
+    setErrorMsg('');
+    try {
+      const [clsRes, noticeRes] = await Promise.all([
+        tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes'),
+        tenantApiFetch<{ notices: NoticeItem[] }>(schoolSlug, '/public/notices'),
+      ]);
+      setClasses(clsRes.classes);
+      setNotices(noticeRes.notices);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load settings data.');
+    }
+  }, [schoolSlug]);
 
   useEffect(() => {
     loadAll();
-  }, []);
+  }, [loadAll]);
 
   async function saveSchoolSettings(e: React.FormEvent) {
     e.preventDefault();
-    await tenantApiFetch(schoolSlug, '/public/settings', {
-      method: 'PATCH',
-      body: JSON.stringify({
-        schoolName,
-        tagline,
-        phone,
-        address,
-        principalName,
-        principalMessage,
-        admissionOpen,
-      }),
-    });
-    setSavedMsg('Institution settings updated.');
-    setTimeout(() => setSavedMsg(''), 3000);
+    setErrorMsg('');
+    try {
+      await tenantApiFetch(schoolSlug, '/public/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          schoolName,
+          tagline,
+          phone,
+          address,
+          principalName,
+          principalMessage,
+          admissionOpen,
+        }),
+      });
+      await refreshContext(true);
+      setSavedMsg('Institution settings updated.');
+      setTimeout(() => setSavedMsg(''), 3000);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save institution settings.');
+    }
   }
 
   async function handleAddClass(e: React.FormEvent) {
     e.preventDefault();
     if (!newClassName.trim()) return;
-    await tenantApiFetch(schoolSlug, '/academics/classes', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: newClassName.trim(),
-        category: newClassCategory,
-        monthlyFee: Number(newClassFee) || 0,
-      }),
-    });
-    setNewClassName('');
-    loadAll();
+    setErrorMsg('');
+    try {
+      await tenantApiFetch(schoolSlug, '/academics/classes', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newClassName.trim(),
+          category: newClassCategory,
+          monthlyFee: Number(newClassFee) || 0,
+        }),
+      });
+      setNewClassName('');
+      loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create class.');
+    }
+  }
+
+  async function deleteClass(id: string, name: string) {
+    if (!window.confirm(`Delete class "${name}"? Classes with enrolled students cannot be deleted cleanly.`)) {
+      return;
+    }
+    setErrorMsg('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/classes/${id}`, { method: 'DELETE' });
+      loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete class.');
+    }
   }
 
   async function handleAddNotice(e: React.FormEvent) {
     e.preventDefault();
-    await tenantApiFetch(schoolSlug, '/public/notices', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: newNoticeTitle,
-        content: newNoticeContent,
-        category: 'academic',
-      }),
-    });
-    setNewNoticeTitle('');
-    setNewNoticeContent('');
-    loadAll();
+    setErrorMsg('');
+    try {
+      await tenantApiFetch(schoolSlug, '/public/notices', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: newNoticeTitle,
+          content: newNoticeContent,
+          category: 'academic',
+        }),
+      });
+      setNewNoticeTitle('');
+      setNewNoticeContent('');
+      loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to publish notice.');
+    }
   }
 
   async function deleteNotice(id: string) {
-    await tenantApiFetch(schoolSlug, `/public/notices/${id}`, { method: 'DELETE' });
-    loadAll();
+    if (!window.confirm('Delete this notice?')) return;
+    setErrorMsg('');
+    try {
+      await tenantApiFetch(schoolSlug, `/public/notices/${id}`, { method: 'DELETE' });
+      loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete notice.');
+    }
   }
 
   return (
@@ -155,6 +192,33 @@ export default function SettingsPage() {
             {savedMsg}
           </div>
         )}
+
+        {errorMsg && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Account Security Card */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-blue-700" />
+              <h2 className="text-sm font-bold text-slate-900">Account Security</h2>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Signed in as <span className="font-semibold text-slate-700">{user?.email || user?.name}</span> ({user?.role?.replace('_', ' ')})
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPwModalOpen(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-100"
+          >
+            <KeyRound className="h-3.5 w-3.5 text-blue-700" />
+            <span>Change Password</span>
+          </button>
+        </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <form
@@ -351,11 +415,21 @@ export default function SettingsPage() {
                   key={c.id}
                   className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5 text-xs"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-900">{c.name}</span>
-                    <span className="rounded bg-slate-200/80 px-2 py-0.5 font-mono-num font-bold text-slate-800">
-                      {c.studentCount} students
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-slate-200/80 px-2 py-0.5 font-mono-num font-bold text-slate-800">
+                        {c.studentCount} students
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => deleteClass(c.id, c.name)}
+                        className="rounded p-1 text-slate-400 hover:text-rose-700"
+                        title="Delete class"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-1 text-slate-500">
                     Fee: {formatBDT(c.monthlyFee)} • Sections:{' '}
@@ -367,6 +441,8 @@ export default function SettingsPage() {
           )}
         </div>
       </div>
+
+      <ChangePasswordModal open={pwModalOpen} onClose={() => setPwModalOpen(false)} />
     </AppShell>
   );
 }

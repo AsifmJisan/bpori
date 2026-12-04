@@ -56,33 +56,45 @@ function FinanceContent() {
   const [prevAmount, setPrevAmount] = useState('');
   const [prevTitle, setPrevTitle] = useState('Previous Arrears / Due');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   const loadData = useCallback(() => {
-    tenantApiFetch<FinanceSummary>(schoolSlug, '/finance/summary').then(setSummary);
+    if (!schoolSlug) return;
+    setError('');
+    tenantApiFetch<FinanceSummary>(schoolSlug, '/finance/summary')
+      .then(setSummary)
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load finance summary.'));
     const params = new URLSearchParams();
     if (search.trim()) params.set('search', search.trim());
-    tenantApiFetch<{ dues: DueRow[] }>(schoolSlug, `/finance/dues?${params.toString()}`).then((res) =>
-      setDues(res.dues)
-    );
-  }, [search]);
+    tenantApiFetch<{ dues: DueRow[] }>(schoolSlug, `/finance/dues?${params.toString()}`)
+      .then((res) => setDues(res.dues))
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load dues ledger.'));
+  }, [schoolSlug, search]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   useEffect(() => {
-    if (prevDueModal && allStudents.length === 0) {
-      tenantApiFetch<{ students: StudentOption[] }>(schoolSlug, '/students').then((res) => {
-        setAllStudents(res.students);
-        if (res.students[0]) setPrevStudentId(String(res.students[0].id));
-      });
+    if (schoolSlug && prevDueModal && allStudents.length === 0) {
+      tenantApiFetch<{ students: StudentOption[] }>(schoolSlug, '/students')
+        .then((res) => {
+          setAllStudents(res.students);
+          if (res.students[0]) setPrevStudentId(String(res.students[0].id));
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load students.'));
     }
-  }, [prevDueModal, allStudents.length]);
+  }, [schoolSlug, prevDueModal, allStudents.length]);
 
   async function handleAddPreviousDue(e: React.FormEvent) {
     e.preventDefault();
     if (!prevStudentId) return;
+    if (!(Number(prevAmount) > 0)) {
+      setError('Previous due amount must be greater than 0.');
+      return;
+    }
     setSaving(true);
+    setError('');
     try {
       await tenantApiFetch(schoolSlug, '/finance/dues/previous', {
         method: 'POST',
@@ -95,6 +107,8 @@ function FinanceContent() {
       setPrevDueModal(false);
       setPrevAmount('');
       loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add previous due.');
     } finally {
       setSaving(false);
     }
@@ -102,6 +116,11 @@ function FinanceContent() {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">

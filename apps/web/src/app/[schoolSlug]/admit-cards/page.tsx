@@ -66,10 +66,13 @@ function AdmitCardsContent() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
+  const [error, setError] = useState('');
 
   const runSearch = useCallback(
     async (opts?: { clsId?: string; secId?: string; exId?: string; m?: 'class' | 'info'; q?: string }) => {
+      if (!schoolSlug) return;
       setLoading(true);
+      setError('');
       try {
         const params = new URLSearchParams();
         params.set('method', opts?.m ?? method);
@@ -96,39 +99,44 @@ function AdmitCardsContent() {
         } else {
           setSelectedIds(res.students.map((s) => s.id));
         }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to search admit cards.');
       } finally {
         setLoading(false);
       }
     },
-    [method, classId, sectionId, examId, infoQuery, preselectedStudentId]
+    [schoolSlug, method, classId, sectionId, examId, infoQuery, preselectedStudentId]
   );
 
   useEffect(() => {
+    if (!schoolSlug) return;
     Promise.all([
       tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes'),
       tenantApiFetch<{ exams: ExamItem[] }>(schoolSlug, '/academics/exams'),
-    ]).then(([clsRes, exRes]) => {
-      setClasses(clsRes.classes);
-      setExams(exRes.exams);
+    ])
+      .then(([clsRes, exRes]) => {
+        setClasses(clsRes.classes);
+        setExams(exRes.exams);
 
-      const defaultCls = clsRes.classes[0];
-      const defaultSec = defaultCls?.sections[0];
-      const defaultEx = exRes.exams[0];
+        const defaultCls = clsRes.classes[0];
+        const defaultSec = defaultCls?.sections[0];
+        const defaultEx = exRes.exams[0];
 
-      const cId = defaultCls ? String(defaultCls.id) : '';
-      const sId = defaultSec ? String(defaultSec.id) : 'all';
-      const eId = defaultEx ? String(defaultEx.id) : '';
+        const cId = defaultCls ? String(defaultCls.id) : '';
+        const sId = defaultSec ? String(defaultSec.id) : 'all';
+        const eId = defaultEx ? String(defaultEx.id) : '';
 
-      setClassId(cId);
-      setSectionId(sId);
-      setExamId(eId);
+        setClassId(cId);
+        setSectionId(sId);
+        setExamId(eId);
 
-      if (cId && eId) {
-        runSearch({ clsId: cId, secId: sId, exId: eId, m: 'class' });
-      }
-    });
+        if (cId && eId) {
+          runSearch({ clsId: cId, secId: sId, exId: eId, m: 'class' });
+        }
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load classes/exams.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [schoolSlug]);
 
   const currentClass = classes.find((c) => String(c.id) === classId);
   const currentExam = exams.find((e) => String(e.id) === examId) ?? null;
@@ -217,6 +225,11 @@ function AdmitCardsContent() {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
       <div>
         <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
           Admit Card Management

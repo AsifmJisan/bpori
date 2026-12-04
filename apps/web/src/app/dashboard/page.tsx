@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import '@/styles/bpori.css';
 import { BporiCornerWaves } from '@/components/bpori/BporiBackdrop';
+import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
 import {
   getMyMemberships,
   getMyProfile,
@@ -64,6 +65,7 @@ export default function BporiDashboardPage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
   const [createSuccess, setCreateSuccess] = useState('');
+  const [pwModalOpen, setPwModalOpen] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
     const session = await getSession();
@@ -215,6 +217,13 @@ export default function BporiDashboardPage() {
                 </button>
               )}
               <span className="bpori-dash-role-pill">{roleText}</span>
+              <button
+                type="button"
+                className="bpori-secondary-button bpori-dash-signout"
+                onClick={() => setPwModalOpen(true)}
+              >
+                Change Password
+              </button>
               <button
                 type="button"
                 className="bpori-secondary-button bpori-dash-signout"
@@ -441,6 +450,8 @@ export default function BporiDashboardPage() {
           </div>
         </div>
       )}
+
+      <ChangePasswordModal open={pwModalOpen} onClose={() => setPwModalOpen(false)} />
     </div>
   );
 }

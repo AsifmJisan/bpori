@@ -58,30 +58,40 @@ export default function PublicSchoolPage() {
   const [guardianName, setGuardianName] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    tenantApiFetch<LandingData>(schoolSlug, '/public/landing').then((res) => {
-      setData(res);
-      if (res.classes[0]) setApplyingClassId(String(res.classes[0].id));
-    });
-  }, []);
+    if (!schoolSlug) return;
+    setError('');
+    tenantApiFetch<LandingData>(schoolSlug, '/public/landing')
+      .then((res) => {
+        setData(res);
+        if (res.classes[0]) setApplyingClassId(String(res.classes[0].id));
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load school website.'));
+  }, [schoolSlug]);
 
   async function handleApply(e: React.FormEvent) {
     e.preventDefault();
     if (!applyingClassId) return;
-    await tenantApiFetch(schoolSlug, '/public/admissions', {
-      method: 'POST',
-      body: JSON.stringify({
-        applicantName,
-        applyingClassId: applyingClassId,
-        guardianName,
-        guardianPhone,
-      }),
-    });
-    setSubmitted(true);
-    setApplicantName('');
-    setGuardianName('');
-    setGuardianPhone('');
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, '/public/admissions', {
+        method: 'POST',
+        body: JSON.stringify({
+          applicantName,
+          applyingClassId: applyingClassId,
+          guardianName,
+          guardianPhone,
+        }),
+      });
+      setSubmitted(true);
+      setApplicantName('');
+      setGuardianName('');
+      setGuardianPhone('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to submit application.');
+    }
   }
 
   const s = data?.settings;
@@ -303,6 +313,11 @@ export default function PublicSchoolPage() {
                   placeholder="Contact Phone *"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700 focus:bg-white"
                 />
+                {error && (
+                  <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                    {error}
+                  </p>
+                )}
                 <button
                   type="submit"
                   className="w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white shadow-2xs transition hover:bg-slate-800"

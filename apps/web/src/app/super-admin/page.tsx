@@ -22,7 +22,9 @@ import {
   ArrowLeft,
   X,
   ShieldCheck,
+  KeyRound,
 } from 'lucide-react';
+import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
 import {
   getMyMemberships,
   getSession,
@@ -192,6 +194,7 @@ export default function SuperAdminPage() {
   const [assignName, setAssignName] = useState('');
   const [assignRole, setAssignRole] = useState('institution_admin');
   const [assigning, setAssigning] = useState(false);
+  const [pwModalOpen, setPwModalOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -760,6 +763,13 @@ export default function SuperAdminPage() {
             >
               <Plus className="h-4 w-4" />
               <span>Create School Website</span>
+            </button>
+            <button
+              onClick={() => setPwModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Change Password</span>
             </button>
             <button
               onClick={async () => {
@@ -1612,6 +1622,8 @@ export default function SuperAdminPage() {
           </div>
         </div>
       )}
+
+      <ChangePasswordModal open={pwModalOpen} onClose={() => setPwModalOpen(false)} />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import React, { useCallback, useEffect, useState } from 'react';
 import { GraduationCap, Phone, Mail, Plus, UserPlus, X } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
+import { useTenant } from '@/lib/tenant/context';
 import { tenantApiFetch, formatBDT } from '@/lib/tenant/api';
 import { getSupabaseClient } from '@/lib/supabase/client';
 
@@ -31,11 +32,13 @@ interface PortalMember {
 
 export default function TeachersPage() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
+  const { school } = useTenant();
+  const institutionId = school?.id ?? '';
   const [teachers, setTeachers] = useState<TeacherItem[]>([]);
   const [members, setMembers] = useState<PortalMember[]>([]);
-  const [institutionId, setInstitutionId] = useState<string>('');
   const [modalOpen, setModalOpen] = useState(false);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [pageError, setPageError] = useState('');
 
   const [name, setName] = useState('');
   const [designation, setDesignation] = useState('Assistant Teacher');
@@ -52,26 +55,24 @@ export default function TeachersPage() {
 
   const loadAll = useCallback(async () => {
     if (!schoolSlug) return;
-    const res = await tenantApiFetch<{ teachers: TeacherItem[] }>(schoolSlug, '/academics/teachers');
-    setTeachers(res.teachers);
-
-    const supabase = getSupabaseClient();
-    const { data: inst } = await supabase
-      .from('institutions')
-      .select('id')
-      .eq('slug', schoolSlug)
-      .maybeSingle();
-
-    if (inst?.id) {
-      setInstitutionId(inst.id);
-      const { data: memData } = await supabase.rpc('list_institution_members', {
-        p_institution_id: inst.id,
-      });
-      if (Array.isArray(memData)) {
-        setMembers(memData as PortalMember[]);
+    setPageError('');
+    try {
+      const supabase = getSupabaseClient();
+      const [res, memResult] = await Promise.all([
+        tenantApiFetch<{ teachers: TeacherItem[] }>(schoolSlug, '/academics/teachers'),
+        institutionId
+          ? supabase.rpc('list_institution_members', { p_institution_id: institutionId })
+          : Promise.resolve({ data: null, error: null }),
+      ]);
+      setTeachers(res.teachers);
+      if (memResult.error) throw new Error(memResult.error.message);
+      if (Array.isArray(memResult.data)) {
+        setMembers(memResult.data as PortalMember[]);
       }
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Unable to load teachers.');
     }
-  }, [schoolSlug]);
+  }, [schoolSlug, institutionId]);
 
   useEffect(() => {
     loadAll();
@@ -79,24 +80,29 @@ export default function TeachersPage() {
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    await tenantApiFetch(schoolSlug, '/academics/teachers', {
-      method: 'POST',
-      body: JSON.stringify({
-        name,
-        designation,
-        subject,
-        phone,
-        qualification,
-        salary: Number(salary) || 0,
-      }),
-    });
-    setModalOpen(false);
-    setName('');
-    setSubject('');
-    setPhone('');
-    setQualification('');
-    setSalary('');
-    loadAll();
+    setPageError('');
+    try {
+      await tenantApiFetch(schoolSlug, '/academics/teachers', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          designation,
+          subject,
+          phone,
+          qualification,
+          salary: Number(salary) || 0,
+        }),
+      });
+      setModalOpen(false);
+      setName('');
+      setSubject('');
+      setPhone('');
+      setQualification('');
+      setSalary('');
+      loadAll();
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Failed to add teacher.');
+    }
   }
 
   async function handleAssignByEmail(e: React.FormEvent) {
@@ -121,21 +127,31 @@ export default function TeachersPage() {
 
   async function handleFireOrReassign(member: PortalMember, activate: boolean) {
     if (!institutionId) return;
-    const supabase = getSupabaseClient();
-    if (activate) {
-      await supabase.rpc('assign_institution_member_by_email', {
-        p_institution_id: institutionId,
-        p_email: member.email,
-        p_role: 'teacher',
-      });
-    } else {
-      await supabase.rpc('fire_institution_member', {
-        p_institution_id: institutionId,
-        p_user_id: member.user_id,
-        p_hard_delete: false,
-      });
+    if (!activate && !window.confirm(`Fire ${member.full_name || member.email} from this school?`)) {
+      return;
     }
-    await loadAll();
+    setPageError('');
+    try {
+      const supabase = getSupabaseClient();
+      if (activate) {
+        const { error } = await supabase.rpc('assign_institution_member_by_email', {
+          p_institution_id: institutionId,
+          p_email: member.email,
+          p_role: 'teacher',
+        });
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase.rpc('fire_institution_member', {
+          p_institution_id: institutionId,
+          p_user_id: member.user_id,
+          p_hard_delete: false,
+        });
+        if (error) throw new Error(error.message);
+      }
+      await loadAll();
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Unable to update teacher access.');
+    }
   }
 
   const teacherMembers = members.filter((m) => m.role === 'teacher');
@@ -143,6 +159,11 @@ export default function TeachersPage() {
   return (
     <AppShell>
       <div className="space-y-6">
+        {pageError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {pageError}
+          </div>
+        )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">

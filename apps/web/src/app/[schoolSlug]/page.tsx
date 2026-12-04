@@ -79,14 +79,18 @@ export default function DashboardPage() {
   const { t, lang } = useLang();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [classTab, setClassTab] = useState<'active' | 'all' | 'coaching'>('all');
 
   useEffect(() => {
+    if (!schoolSlug) return;
+    setLoading(true);
+    setError('');
     tenantApiFetch<DashboardData>(schoolSlug, '/dashboard/summary')
       .then(setData)
-      .catch(() => {})
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load dashboard summary.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [schoolSlug]);
 
   const allClasses = data?.classStats ?? [];
   const activeCount = allClasses.filter((c) => c.studentCount > 0).length;
@@ -103,6 +107,11 @@ export default function DashboardPage() {
   return (
     <AppShell>
       <div className="space-y-6">
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
         {/* Executive Header Banner */}
         <div className="flex flex-col gap-4 rounded-2xl border border-slate-800/80 bg-gradient-to-br from-slate-900 via-slate-900 to-[#172554] p-5 text-white shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div>

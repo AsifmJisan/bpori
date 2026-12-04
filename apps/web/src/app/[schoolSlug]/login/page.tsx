@@ -3,10 +3,21 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { Mail, Lock, Eye, EyeOff, LogIn, ArrowRight, Globe } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, LogIn, ArrowRight, Globe, LogOut } from 'lucide-react';
 import { SchoolCrest } from '@/components/tenant/SchoolCrest';
-import { tenantApiFetch, tenantHref } from '@/lib/tenant/api';
-import { signIn, signInWithGoogle, getSession } from '@/lib/supabase/client';
+import {
+  clearTenantCache,
+  getTenantAuthContext,
+  tenantApiFetch,
+  tenantHref,
+} from '@/lib/tenant/api';
+import {
+  getSession,
+  sendPasswordReset,
+  signIn,
+  signInWithGoogle,
+  signOut,
+} from '@/lib/supabase/client';
 
 interface SchoolPublicInfo {
   schoolName: string;
@@ -26,36 +37,84 @@ export default function TenantLoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
+  const [signedInMismatchEmail, setSignedInMismatchEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!schoolSlug) return;
+    let cancelled = false;
+
     tenantApiFetch<{ settings: SchoolPublicInfo | null }>(schoolSlug, '/public/landing')
       .then((res) => {
-        if (res.settings) setSchool(res.settings);
+        if (!cancelled && res.settings) setSchool(res.settings);
       })
       .catch(() => {});
 
     getSession()
-      .then((s) => {
-        if (s) router.replace(tenantHref(schoolSlug, '/'));
+      .then(async (s) => {
+        if (!s || cancelled) return;
+        try {
+          await getTenantAuthContext(schoolSlug, { force: true });
+          if (!cancelled) router.replace(tenantHref(schoolSlug, '/'));
+        } catch (err) {
+          if (!cancelled) {
+            setSignedInMismatchEmail(s.user.email ?? 'current account');
+            setError(
+              err instanceof Error
+                ? err.message
+                : 'Your signed-in account does not have access to this institution.'
+            );
+          }
+        }
       })
       .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [schoolSlug, router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setInfoMsg('');
     setLoading(true);
     try {
+      clearTenantCache();
       const { error: authErr } = await signIn(email.trim(), password);
       if (authErr) throw authErr;
+      await getTenantAuthContext(schoolSlug, { force: true });
       router.replace(tenantHref(schoolSlug, '/'));
     } catch (err) {
+      await signOut().catch(() => {});
+      clearTenantCache();
       setError(err instanceof Error ? err.message : 'Incorrect email or password.');
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleForgotPassword() {
+    setError('');
+    setInfoMsg('');
+    if (!email.trim()) {
+      setError('Enter your email address first to receive a password reset link.');
+      return;
+    }
+    const { error: resetErr } = await sendPasswordReset(email.trim());
+    if (resetErr) {
+      setError(resetErr.message);
+      return;
+    }
+    setInfoMsg('Password reset link sent to your email.');
+  }
+
+  async function handleSwitchAccount() {
+    clearTenantCache();
+    await signOut().catch(() => {});
+    setSignedInMismatchEmail('');
+    setError('');
   }
 
   return (
@@ -122,9 +181,35 @@ export default function TenantLoginPage() {
               </div>
             </div>
 
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={handleForgotPassword}
+                className="text-xs font-semibold text-blue-700 hover:text-blue-800"
+              >
+                Forgot password?
+              </button>
+              {signedInMismatchEmail && (
+                <button
+                  type="button"
+                  onClick={handleSwitchAccount}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                >
+                  <LogOut className="h-3 w-3" />
+                  <span>Sign out ({signedInMismatchEmail})</span>
+                </button>
+              )}
+            </div>
+
             {error && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
                 {error}
+              </div>
+            )}
+
+            {infoMsg && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700">
+                {infoMsg}
               </div>
             )}
 

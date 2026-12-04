@@ -72,16 +72,21 @@ export default function StudentProfilePage() {
   const [data, setData] = useState<StudentDetailResponse | null>(null);
   const [tab, setTab] = useState<'overview' | 'fees' | 'results' | 'attendance'>('overview');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState('');
 
   useEffect(() => {
-    if (!params?.id) return;
+    if (!schoolSlug || !params?.id) return;
+    setLoading(true);
+    setLoadError('');
     tenantApiFetch<StudentDetailResponse>(schoolSlug, `/students/${params.id}`)
       .then(setData)
-      .catch(() => {})
+      .catch((err) =>
+        setLoadError(err instanceof Error ? err.message : 'Unable to load student profile.')
+      )
       .finally(() => setLoading(false));
-  }, [params?.id]);
+  }, [schoolSlug, params?.id]);
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -120,7 +125,9 @@ export default function StudentProfilePage() {
     return (
       <AppShell>
         <div className="rounded-2xl bg-white p-10 text-center">
-          <p className="text-sm font-semibold text-slate-700">Student not found.</p>
+          <p className="text-sm font-semibold text-slate-700">
+            {loadError || 'Student not found.'}
+          </p>
           <Link href={tenantHref(schoolSlug, '/students')} className="mt-3 inline-block text-xs font-bold text-blue-700">
             Back to Students
           </Link>

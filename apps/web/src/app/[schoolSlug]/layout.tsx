@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { LangProvider } from '@/lib/tenant/i18n';
+import { TenantProvider } from '@/lib/tenant/context';
 
 export const metadata: Metadata = {
   title: 'Institution Portal | Bpori (বই পড়ি)',
@@ -12,5 +13,9 @@ export default function TenantLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <LangProvider>{children}</LangProvider>;
+  return (
+    <TenantProvider>
+      <LangProvider>{children}</LangProvider>
+    </TenantProvider>
+  );
 }
