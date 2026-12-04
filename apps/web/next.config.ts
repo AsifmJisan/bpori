@@ -1,7 +1,11 @@
 import type { NextConfig } from 'next';
 
 const FISC_API_INTERNAL_URL =
-  process.env.FISC_API_INTERNAL_URL ?? process.env.API_INTERNAL_URL ?? 'http://localhost:4005';
+  process.env.FISC_API_INTERNAL_URL ??
+  process.env.API_INTERNAL_URL ??
+  (process.env.NODE_ENV === 'production'
+    ? 'https://bpori.onrender.com'
+    : 'http://localhost:4005');
 
 const nextConfig: NextConfig = {
   images: {

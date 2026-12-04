@@ -11,6 +11,7 @@
   "vars": {
     "NEXT_PUBLIC_SUPABASE_URL": "https://dlxefnznmhinzhdpdccg.supabase.co",
     "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_yQn3djw1riagyM5z7jq_Hg_an5pwHtt",
-    "NEXT_PUBLIC_SITE_URL": "https://www.bpori.com"
+    "NEXT_PUBLIC_SITE_URL": "https://www.bpori.com",
+    "FISC_API_INTERNAL_URL": "https://bpori.onrender.com"
   }
 }
