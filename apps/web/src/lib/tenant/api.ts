@@ -57,6 +57,7 @@ const inFlightTenant = new Map<string, Promise<TenantInstitution>>();
 const authContextCache = new Map<string, { data: TenantAuthContext; expiresAt: number }>();
 const inFlightAuthContext = new Map<string, Promise<TenantAuthContext>>();
 let authListenerBound = false;
+let lastBoundUserId: string | null = null;
 
 export function clearTenantCache(slug?: string): void {
   if (slug) {
@@ -82,8 +83,13 @@ export function clearTenantCache(slug?: string): void {
 function bindAuthCacheInvalidation(): void {
   if (authListenerBound || typeof window === 'undefined') return;
   authListenerBound = true;
-  getSupabaseClient().auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_OUT' || event === 'USER_UPDATED' || event === 'SIGNED_IN') {
+  getSupabaseClient().auth.onAuthStateChange((event, session) => {
+    const nextUserId = session?.user?.id ?? null;
+    if (event === 'SIGNED_OUT' || !nextUserId) {
+      lastBoundUserId = null;
+      clearTenantCache();
+    } else if (event === 'USER_UPDATED' || (event === 'SIGNED_IN' && nextUserId !== lastBoundUserId)) {
+      lastBoundUserId = nextUserId;
       clearTenantCache();
     }
   });
@@ -236,21 +242,12 @@ async function getTenantOrThrow(slug: string): Promise<TenantInstitution> {
   return promise;
 }
 
-async function requireAuthenticatedSession(slug: string): Promise<Session> {
+async function requireAuthenticatedSession(_slug: string): Promise<Session> {
   const session = await getCachedSession();
   if (!session) {
-    if (typeof window !== 'undefined') {
-      const p = window.location.pathname;
-      if (
-        !p.startsWith(`/${slug}/login`) &&
-        !p.startsWith(`/${slug}/school`) &&
-        !p.startsWith(`/${slug}/verify`)
-      ) {
-        window.location.replace(`/${slug}/login`);
-      }
-    }
     throw new TenantAuthError('UNAUTHENTICATED', 'Authentication required');
   }
+  lastBoundUserId = session.user.id;
   return session;
 }
 
@@ -278,23 +275,14 @@ function toSchoolSummary(inst: TenantInstitution): TenantSchoolSummary {
 
 export async function getTenantAuthContext(
   schoolSlug: string,
-  options?: { force?: boolean; redirectOnUnauth?: boolean }
+  options?: { force?: boolean }
 ): Promise<TenantAuthContext> {
   const normalized = schoolSlug.toLowerCase().trim();
   const session = await getCachedSession();
   if (!session) {
-    if (options?.redirectOnUnauth && typeof window !== 'undefined') {
-      const p = window.location.pathname;
-      if (
-        !p.startsWith(`/${normalized}/login`) &&
-        !p.startsWith(`/${normalized}/school`) &&
-        !p.startsWith(`/${normalized}/verify`)
-      ) {
-        window.location.replace(`/${normalized}/login`);
-      }
-    }
     throw new TenantAuthError('UNAUTHENTICATED', 'Please sign in to access this school portal.');
   }
+  lastBoundUserId = session.user.id;
 
   const cacheKey = `${session.user.id}:${normalized}`;
   if (!options?.force) {

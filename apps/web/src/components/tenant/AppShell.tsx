@@ -30,6 +30,7 @@ import {
   KeyRound,
   ShieldAlert,
   Loader2,
+  ChevronDown,
 } from 'lucide-react';
 import { SchoolCrest } from './SchoolCrest';
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
@@ -205,14 +206,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [lookupError, setLookupError] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const redirectedRef = React.useRef('');
 
   useEffect(() => {
     setDrawerOpen(false);
+    setProfileMenuOpen(false);
   }, [pathname]);
 
   useEffect(() => {
-    if (status === 'unauthenticated' && schoolSlug) {
+    if (status === 'unauthenticated' && schoolSlug && redirectedRef.current !== schoolSlug) {
+      redirectedRef.current = schoolSlug;
       router.replace(tenantHref(schoolSlug, '/login'));
+    } else if (status !== 'unauthenticated') {
+      redirectedRef.current = '';
     }
   }, [status, schoolSlug, router]);
 
@@ -233,6 +240,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <p className="mt-1 text-xs text-slate-500">
             Checking your authenticated Bpori session and institution permissions.
           </p>
+          {status === 'unauthenticated' && schoolSlug && (
+            <Link
+              href={tenantHref(schoolSlug, '/login')}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            >
+              Go to Sign In
+            </Link>
+          )}
         </div>
       </div>
     );
@@ -424,7 +439,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="relative flex items-center gap-2">
               <button
                 onClick={() => setLookupOpen(true)}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 sm:hidden"
@@ -442,25 +457,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span>{lang === 'en' ? 'বাংলা' : 'EN'}</span>
               </button>
 
-              <Link
-                href={href('/school')}
-                className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 sm:inline-flex"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-slate-500" />
-                <span>Public Site</span>
-              </Link>
-
               <button
                 type="button"
-                onClick={() => setPwModalOpen(true)}
-                title="Change Password"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                className="flex items-center gap-2 rounded-lg border border-slate-200/90 bg-slate-50/80 py-1 pl-1.5 pr-2.5 transition hover:border-slate-300 hover:bg-white"
               >
-                <KeyRound className="h-3.5 w-3.5 text-slate-500" />
-                <span className="hidden xl:inline">Password</span>
-              </button>
-
-              <div className="flex items-center gap-2 rounded-lg border border-slate-200/90 bg-slate-50/70 py-1 pl-1.5 pr-2.5">
                 <div className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-900 text-[11px] font-bold text-white">
                   {user?.avatarInitials ?? 'AD'}
                 </div>
@@ -472,7 +473,67 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {user?.role?.replace('_', ' ') ?? 'Member'}
                   </div>
                 </div>
-              </div>
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              </button>
+
+              {profileMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setProfileMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 top-full z-40 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                    <div className="border-b border-slate-100 px-3 py-2">
+                      <div className="truncate text-xs font-bold text-slate-900">
+                        {user?.name ?? 'Administrator'}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-500">{user?.email}</div>
+                    </div>
+                    <div className="py-1">
+                      <Link
+                        href={href('/school')}
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                        <span>View Public Website</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setPwModalOpen(true);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <KeyRound className="h-3.5 w-3.5 text-slate-400" />
+                        <span>Change Password</span>
+                      </button>
+                      <Link
+                        href="/dashboard"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+                        <span>Bpori Platform Home</span>
+                      </Link>
+                    </div>
+                    <div className="border-t border-slate-100 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          handleLogout();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>{t('signOut')}</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </header>

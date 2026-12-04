@@ -63,86 +63,94 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<TenantAuthUser | null>(null);
   const [school, setSchool] = useState<TenantSchoolSummary | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
+
   const verifiedSlugRef = useRef<string>('');
+  const authUserIdRef = useRef<string | null>(null);
+  const requestIdRef = useRef<number>(0);
+  const schoolSlugRef = useRef<string>(schoolSlug);
+  const isPublicRef = useRef<boolean>(isPublic);
+  schoolSlugRef.current = schoolSlug;
+  isPublicRef.current = isPublic;
 
-  const verifyAccess = useCallback(
-    async (force = false) => {
-      if (!schoolSlug || isPublic) {
-        setStatus('public');
-        setErrorMessage('');
-        return;
-      }
+  const verifyAccess = useCallback(async (slug: string, isPub: boolean, force = false) => {
+    if (!slug || isPub) {
+      setStatus('public');
+      setErrorMessage('');
+      return;
+    }
 
-      if (!force && verifiedSlugRef.current === schoolSlug && status === 'authorized' && user) {
-        return;
-      }
+    if (!force && verifiedSlugRef.current === slug) {
+      return;
+    }
 
-      if (verifiedSlugRef.current !== schoolSlug) {
-        setStatus('loading');
-        setUser(null);
-        setSchool(null);
-      }
+    const reqId = ++requestIdRef.current;
+    if (verifiedSlugRef.current !== slug) {
+      setStatus('loading');
+      setUser(null);
+      setSchool(null);
+      setErrorMessage('');
+    }
 
-      try {
-        const ctx = await getTenantAuthContext(schoolSlug, { force });
-        verifiedSlugRef.current = schoolSlug;
-        setUser(ctx.user);
-        setSchool(ctx.school);
-        setErrorMessage('');
-        setStatus('authorized');
-      } catch (err) {
-        verifiedSlugRef.current = '';
-        setUser(null);
-        if (err instanceof TenantAuthError) {
-          setErrorMessage(err.message);
-          if (err.code === 'UNAUTHENTICATED') setStatus('unauthenticated');
-          else if (err.code === 'INACTIVE') setStatus('inactive');
-          else if (err.code === 'NOT_FOUND') setStatus('not_found');
-          else setStatus('forbidden');
-        } else {
-          setErrorMessage(err instanceof Error ? err.message : 'Access verification failed');
-          setStatus('forbidden');
-        }
+    try {
+      const ctx = await getTenantAuthContext(slug, { force });
+      if (reqId !== requestIdRef.current) return;
+      verifiedSlugRef.current = slug;
+      authUserIdRef.current = ctx.user.id;
+      setUser(ctx.user);
+      setSchool(ctx.school);
+      setErrorMessage('');
+      setStatus('authorized');
+    } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      verifiedSlugRef.current = '';
+      setUser(null);
+      setSchool(null);
+      if (err instanceof TenantAuthError) {
+        setErrorMessage(err.message);
+        if (err.code === 'UNAUTHENTICATED') setStatus('unauthenticated');
+        else if (err.code === 'INACTIVE') setStatus('inactive');
+        else if (err.code === 'NOT_FOUND') setStatus('not_found');
+        else setStatus('forbidden');
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : 'Access verification failed');
+        setStatus('forbidden');
       }
-    },
-    [schoolSlug, isPublic, status, user]
-  );
+    }
+  }, []);
 
   useEffect(() => {
-    if (!schoolSlug) return;
-    if (isPublic) {
-      setStatus('public');
-      return;
-    }
-    if (verifiedSlugRef.current === schoolSlug && status === 'authorized' && user) {
-      return;
-    }
-    verifyAccess(false);
-  }, [schoolSlug, isPublic, status, user, verifyAccess]);
+    verifyAccess(schoolSlug, isPublic, false);
+  }, [schoolSlug, isPublic, verifyAccess]);
 
   useEffect(() => {
     const {
       data: { subscription },
     } = onAuthChange((event, session) => {
-      if (event === 'SIGNED_OUT' || !session) {
+      const nextUid = session?.user?.id ?? null;
+      if (event === 'SIGNED_OUT') {
         clearTenantCache();
         verifiedSlugRef.current = '';
+        authUserIdRef.current = null;
         setUser(null);
         setSchool(null);
-        if (!isPublic) {
+        if (!isPublicRef.current) {
           setStatus('unauthenticated');
         }
-      } else if (event === 'SIGNED_IN') {
+        return;
+      }
+
+      if (event === 'SIGNED_IN' && nextUid && nextUid !== authUserIdRef.current) {
         verifiedSlugRef.current = '';
-        if (!isPublic) {
-          verifyAccess(true);
+        authUserIdRef.current = nextUid;
+        if (!isPublicRef.current && schoolSlugRef.current) {
+          verifyAccess(schoolSlugRef.current, false, true);
         }
       }
     });
     return () => {
       subscription.unsubscribe();
     };
-  }, [isPublic, verifyAccess]);
+  }, [verifyAccess]);
 
   const hasPermission = useCallback(
     (permission: string) => {
@@ -153,6 +161,11 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     [user]
   );
 
+  const refreshContext = useCallback(
+    (force = true) => verifyAccess(schoolSlugRef.current, isPublicRef.current, force),
+    [verifyAccess]
+  );
+
   return (
     <TenantContext.Provider
       value={{
@@ -161,7 +174,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         user,
         school,
         errorMessage,
-        refreshContext: (force = true) => verifyAccess(force),
+        refreshContext,
         hasPermission,
       }}
     >

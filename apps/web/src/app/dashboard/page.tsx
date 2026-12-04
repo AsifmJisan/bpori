@@ -66,6 +66,7 @@ export default function BporiDashboardPage() {
   const [createError, setCreateError] = useState('');
   const [createSuccess, setCreateSuccess] = useState('');
   const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
     const session = await getSession();
@@ -193,45 +194,96 @@ export default function BporiDashboardPage() {
               <span className="bpori-dash-brand-en">Bpori</span>
             </div>
 
-            <div className="bpori-dash-actions">
-              {isSuperAdmin && (
-                <Link
-                  href="/super-admin"
-                  className="bpori-primary-button bpori-dash-signout"
-                  style={{ textDecoration: 'none', padding: '0 16px', width: 'auto' }}
-                >
-                  Super Admin Console
-                </Link>
-              )}
-              {isApproved && (
-                <button
-                  type="button"
-                  className="bpori-primary-button bpori-dash-signout"
-                  style={{ padding: '0 16px', width: 'auto' }}
-                  onClick={() => {
-                    setCreateError('');
-                    setCreateOpen(true);
+            <div className="bpori-dash-actions" style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="bpori-secondary-button bpori-dash-signout"
+                style={{
+                  width: 'auto',
+                  padding: '0 14px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+                onClick={() => setAccountMenuOpen((v) => !v)}
+              >
+                <span>{roleText}</span>
+                <span style={{ opacity: 0.55 }}>▾</span>
+              </button>
+
+              {accountMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: 'calc(100% + 8px)',
+                    zIndex: 40,
+                    minWidth: '220px',
+                    background: '#ffffff',
+                    border: '1px solid #d7e3f7',
+                    borderRadius: '14px',
+                    boxShadow: '0 14px 36px rgba(10, 31, 92, 0.14)',
+                    padding: '8px',
+                    display: 'grid',
+                    gap: '4px',
                   }}
                 >
-                  + Create School
-                </button>
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderBottom: '1px solid #eef2fb',
+                      fontSize: '12px',
+                      color: '#4a608e',
+                    }}
+                  >
+                    <strong style={{ display: 'block', color: '#0a1f5c', fontSize: '13px' }}>
+                      {roleText}
+                    </strong>
+                    <span>{email}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      setPwModalOpen(true);
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      padding: '9px 10px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      background: 'transparent',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      color: '#0a1f5c',
+                    }}
+                  >
+                    Change Password
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      handleSignOut();
+                    }}
+                    disabled={signingOut}
+                    style={{
+                      textAlign: 'left',
+                      padding: '9px 10px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      background: 'transparent',
+                      cursor: 'pointer',
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      color: '#be123c',
+                    }}
+                  >
+                    {signingOut ? 'Signing Out…' : 'Sign Out'}
+                  </button>
+                </div>
               )}
-              <span className="bpori-dash-role-pill">{roleText}</span>
-              <button
-                type="button"
-                className="bpori-secondary-button bpori-dash-signout"
-                onClick={() => setPwModalOpen(true)}
-              >
-                Change Password
-              </button>
-              <button
-                type="button"
-                className="bpori-secondary-button bpori-dash-signout"
-                onClick={handleSignOut}
-                disabled={signingOut}
-              >
-                Sign Out
-              </button>
             </div>
           </header>
 
@@ -276,6 +328,33 @@ export default function BporiDashboardPage() {
                 <strong className="bpori-dash-meta-value">Approved &amp; Active</strong>
               </div>
             </div>
+
+            {(isSuperAdmin || isApproved) && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '18px' }}>
+                {isSuperAdmin && (
+                  <Link
+                    href="/super-admin"
+                    className="bpori-primary-button"
+                    style={{ textDecoration: 'none', width: 'auto', padding: '0 20px', height: '44px', fontSize: '14px' }}
+                  >
+                    Open Bpori Admin Console
+                  </Link>
+                )}
+                {isApproved && (
+                  <button
+                    type="button"
+                    className={isSuperAdmin ? 'bpori-secondary-button' : 'bpori-primary-button'}
+                    style={{ width: 'auto', padding: '0 20px', height: '44px', fontSize: '14px' }}
+                    onClick={() => {
+                      setCreateError('');
+                      setCreateOpen(true);
+                    }}
+                  >
+                    + Create School Website
+                  </button>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="bpori-dash-grid" aria-label="Workspace modules">
