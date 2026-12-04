@@ -1,0 +1,39 @@
+# Phase 2 RLS Security Test Guide
+
+The test script [`supabase/tests/rls_isolation_test.sql`](../supabase/tests/rls_isolation_test.sql) validates multi-tenant data isolation directly in PostgreSQL using `BEGIN ... ROLLBACK` (no test data is left behind).
+
+## Scenarios Verified
+
+1. **Anonymous Denial**: `SET LOCAL ROLE anon` returns `0` rows from `public.students`.
+2. **Cross-Tenant Read Isolation**: Institution A Admin (`admin-a@bpori.com`) reads only Institution A's student (`STU-A-001`) and sees `0` rows for Institution B.
+3. **Cross-Tenant Write Blocking**: Institution A Admin attempting to `INSERT` a student with `institution_id = <Institution B>` raises `insufficient_privilege`.
+4. **Staff Permission Enforcement**: Staff A with `{"view_students": true, "edit_students": false}` can read Institution A students, but an `UPDATE` modifies `0` rows.
+5. **Super Admin Visibility**: User registered in `public.platform_admins` can inspect records across both institutions.
+
+## Running Against Supabase
+
+### Option 1: Supabase SQL Editor
+1. Apply the four migration files in `supabase/migrations/` in numeric order (`0001`, `0002`, `0003`, `0004`).
+2. Paste the contents of `supabase/tests/rls_isolation_test.sql` into the Supabase SQL Editor and run it.
+3. Confirm the output notices `ALL PHASE 2 RLS ISOLATION TESTS PASSED!`.
+
+### Option 2: `psql` / Supabase CLI
+```bash
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040001_phase1_phase2_core_schema.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040002_rls_policies_and_isolation.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040003_storage_buckets_and_policies.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040004_table_grants.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_isolation_test.sql
+```
+
+## Seeding Your First Super Admin
+
+After creating your owner account via Supabase Auth (Email or Google):
+
+```sql
+insert into public.platform_admins (user_id, is_active, notes)
+select id, true, 'Platform Owner'
+from auth.users
+where email = 'your-owner-email@bpori.com'
+on conflict (user_id) do update set is_active = true;
+```

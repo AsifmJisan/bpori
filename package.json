@@ -1,0 +1,22 @@
+{
+  "name": "bpori-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bpori (বই পড়ি) — Multi-Institution Education Management SaaS + FISC Portal",
+  "scripts": {
+    "dev": "concurrently -n web,fisc-api -c blue,cyan \"pnpm dev:web\" \"pnpm dev:fisc-api\"",
+    "dev:web": "pnpm --filter @bpori/web dev",
+    "dev:fisc-api": "pnpm --filter @bpori/fisc-api dev",
+    "build": "pnpm --filter @bpori/fisc-api build && pnpm --filter @bpori/web build",
+    "build:cloudflare": "pnpm --filter @bpori/web build:cloudflare",
+    "lint": "pnpm --filter @bpori/web lint",
+    "typecheck": "pnpm --filter @bpori/web typecheck && pnpm --filter @bpori/fisc-api typecheck",
+    "fisc:db:up": "docker compose up -d postgres",
+    "fisc:db:down": "docker compose down",
+    "fisc:db:push": "pnpm --filter @bpori/fisc-api db:push",
+    "fisc:db:seed": "pnpm --filter @bpori/fisc-api db:seed"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
