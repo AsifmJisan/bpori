@@ -49,7 +49,7 @@ export default function BporiDashboardPage() {
 
       if (!memberships.length) {
         await signOut();
-        router.replace('/');
+        router.replace('/?error=no_access');
         return;
       }
 
@@ -82,6 +82,25 @@ export default function BporiDashboardPage() {
   const institutionText = primary
     ? primary.institution_name || primary.institution_id || 'Global / Platform'
     : '—';
+
+  if (loading) {
+    return (
+      <div className="bpori-body">
+        <BporiCornerWaves />
+        <div className="bpori-page bpori-page-wide" style={{ justifyContent: 'center' }}>
+          <section className="bpori-card" style={{ textAlign: 'center', maxWidth: '460px' }}>
+            <p className="bpori-dash-kicker">Education Management Platform</p>
+            <h1 className="bpori-page-title" style={{ fontSize: '26px' }}>
+              Verifying workspace…
+            </h1>
+            <p className="bpori-page-subtitle" style={{ marginBottom: 0 }}>
+              Checking your Bpori session and assigned role.
+            </p>
+          </section>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bpori-body">

@@ -28,9 +28,15 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_isolation_test.
 
 ## Seeding Your First Super Admin
 
-After creating your owner account via Supabase Auth (Email or Google):
+After creating or signing in with your owner account via Supabase Auth (Email or Google), backfill `public.profiles` (in case the account existed prior to migration `0001`) and register the user in `public.platform_admins`:
 
 ```sql
+insert into public.profiles (id, email, full_name)
+select id, coalesce(email, ''), coalesce(raw_user_meta_data ->> 'full_name', '')
+from auth.users
+where email = 'your-owner-email@bpori.com'
+on conflict (id) do nothing;
+
 insert into public.platform_admins (user_id, is_active, notes)
 select id, true, 'Platform Owner'
 from auth.users

@@ -68,6 +68,13 @@ export default function BporiLoginPage() {
 
   useEffect(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('error') === 'no_access') {
+        setMsg({
+          text: 'Your account has no access yet. Please contact your institution administrator.',
+          type: 'error',
+        });
+      }
       const savedEmail = window.localStorage.getItem(REMEMBER_KEY);
       if (savedEmail) {
         setEmail(savedEmail);

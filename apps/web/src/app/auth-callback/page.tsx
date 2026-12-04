@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getSupabaseClient } from '@/lib/supabase/client';
+import { getMyMemberships, getSupabaseClient, signOut } from '@/lib/supabase/client';
 
 export default function AuthCallbackPage() {
   const router = useRouter();
@@ -10,20 +10,34 @@ export default function AuthCallbackPage() {
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    getSupabaseClient()
-      .auth.getSession()
-      .then(({ data: { session } }) => {
-        setStatus(
-          session ? 'সফল! পাঠানো হচ্ছে…' : 'ইমেইল নিশ্চিত হয়েছে। এখন লগইন করুন।'
-        );
-        timer = setTimeout(() => {
-          router.replace(session ? '/dashboard' : '/');
-        }, 1200);
-      })
-      .catch(() => {
-        setStatus('ইমেইল নিশ্চিত হয়েছে। এখন লগইন করুন।');
-        timer = setTimeout(() => router.replace('/'), 1200);
-      });
+
+    (async () => {
+      try {
+        const {
+          data: { session },
+        } = await getSupabaseClient().auth.getSession();
+
+        if (!session) {
+          setStatus('ইমেইল নিশ্চিত হয়েছে। এখন লগইন করুন।');
+          timer = setTimeout(() => router.replace('/'), 1000);
+          return;
+        }
+
+        const memberships = await getMyMemberships();
+        if (!memberships.length) {
+          await signOut();
+          setStatus('এই অ্যাকাউন্টে এখনো অ্যাক্সেস নেই।');
+          timer = setTimeout(() => router.replace('/?error=no_access'), 1000);
+          return;
+        }
+
+        setStatus('সফল! পাঠানো হচ্ছে…');
+        timer = setTimeout(() => router.replace('/dashboard'), 600);
+      } catch {
+        setStatus('যাচাই সম্পন্ন হয়েছে। লগইন পেজে পাঠানো হচ্ছে…');
+        timer = setTimeout(() => router.replace('/'), 1000);
+      }
+    })();
 
     return () => {
       if (timer) clearTimeout(timer);
