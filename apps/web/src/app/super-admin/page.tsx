@@ -75,6 +75,25 @@ interface PlanRow {
   staff_limit: number;
 }
 
+interface ProfileRow {
+  id: string;
+  email: string;
+  full_name: string;
+  approval_status?: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+interface MemberRow {
+  member_id: string;
+  user_id: string;
+  role: string;
+  is_active: boolean;
+  email: string;
+  full_name: string;
+  approval_status: string;
+}
+
 interface PaymentRow {
   id: string;
   institution_id: string;
@@ -116,6 +135,10 @@ export default function SuperAdminPage() {
   const [institutions, setInstitutions] = useState<InstitutionRow[]>([]);
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [profiles, setProfiles] = useState<ProfileRow[]>([]);
+  const [teamTarget, setTeamTarget] = useState<InstitutionRow | null>(null);
+  const [teamMembers, setTeamMembers] = useState<MemberRow[]>([]);
+  const [teamLoading, setTeamLoading] = useState(false);
   const [stats, setStats] = useState({
     totalInstitutions: 0,
     activeInstitutions: 0,
@@ -179,6 +202,7 @@ export default function SuperAdminPage() {
       { data: planRows },
       { data: subRows },
       { data: payRows },
+      { data: profileRows },
       { data: studentRows },
       { count: teacherCount },
       { count: staffCount },
@@ -187,6 +211,7 @@ export default function SuperAdminPage() {
       supabase.from('subscription_plans').select('*').order('sort_order'),
       supabase.from('subscriptions').select('id, institution_id, plan_id, status, expires_at, subscription_plans(name)').order('created_at', { ascending: false }),
       supabase.from('payments').select('id, institution_id, amount_bdt, method, transaction_ref, status, created_at, institutions(name, slug), subscription_plans(name)').order('created_at', { ascending: false }).limit(20),
+      supabase.from('profiles').select('id, email, full_name, approval_status, is_active, created_at').order('created_at', { ascending: false }),
       supabase.from('students').select('institution_id'),
       supabase.from('teachers').select('*', { count: 'exact', head: true }),
       supabase.from('staff').select('*', { count: 'exact', head: true }),
@@ -227,6 +252,7 @@ export default function SuperAdminPage() {
     setInstitutions(hydrated);
     setPlans((planRows ?? []) as PlanRow[]);
     setPayments((payRows ?? []) as PaymentRow[]);
+    setProfiles((profileRows ?? []) as ProfileRow[]);
 
     setStats({
       totalInstitutions: hydrated.length,
@@ -567,6 +593,92 @@ export default function SuperAdminPage() {
     await loadData();
   }
 
+  async function loadTeamMembers(inst: InstitutionRow) {
+    setTeamTarget(inst);
+    setTeamLoading(true);
+    const { data, error } = await getSupabaseClient().rpc('list_institution_members', {
+      p_institution_id: inst.id,
+    });
+    if (error) {
+      setBanner({ text: error.message, type: 'err' });
+      setTeamMembers([]);
+    } else {
+      setTeamMembers((data ?? []) as MemberRow[]);
+    }
+    setTeamLoading(false);
+  }
+
+  async function handleFireMember(instId: string, userId: string, hardDelete = false) {
+    const { error } = await getSupabaseClient().rpc('fire_institution_member', {
+      p_institution_id: instId,
+      p_user_id: userId,
+      p_hard_delete: hardDelete,
+    });
+    if (error) {
+      setBanner({ text: error.message, type: 'err' });
+      return;
+    }
+    setBanner({ text: hardDelete ? 'Member removed permanently.' : 'Member fired (deactivated).', type: 'ok' });
+    if (teamTarget) await loadTeamMembers(teamTarget);
+    await loadData();
+  }
+
+  async function handleReassignMember(instId: string, emailAddr: string, roleName: string) {
+    const { error } = await getSupabaseClient().rpc('assign_institution_member_by_email', {
+      p_institution_id: instId,
+      p_email: emailAddr,
+      p_role: roleName,
+    });
+    if (error) {
+      setBanner({ text: error.message, type: 'err' });
+      return;
+    }
+    setBanner({ text: `Assigned ${emailAddr} as ${roleName}.`, type: 'ok' });
+    if (teamTarget) await loadTeamMembers(teamTarget);
+    await loadData();
+  }
+
+  async function handleProfileApproval(userId: string, nextStatus: 'approved' | 'rejected' | 'suspended') {
+    const supabase = getSupabaseClient();
+    const session = await getSession();
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        approval_status: nextStatus,
+        is_active: nextStatus === 'approved',
+        approved_by: nextStatus === 'approved' ? session?.user.id ?? null : null,
+        approved_at: nextStatus === 'approved' ? new Date().toISOString() : null,
+      })
+      .eq('id', userId);
+    if (error) {
+      setBanner({ text: error.message, type: 'err' });
+      return;
+    }
+    setBanner({ text: `Account status set to ${nextStatus}.`, type: 'ok' });
+    await loadData();
+  }
+
+  async function handleDeleteUserAccount(prof: ProfileRow) {
+    if (!window.confirm(`Delete user account "${prof.email}"?`)) return;
+    const session = await getSession();
+    if (!session) return;
+    const res = await fetch('/api/super-admin/users', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ userId: prof.id }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setBanner({ text: data.error ?? 'Failed to delete user', type: 'err' });
+      return;
+    }
+    setBanner({ text: `Deleted account ${prof.email}.`, type: 'ok' });
+    await loadData();
+  }
+
   async function handleAssignAdmin(e: React.FormEvent) {
     e.preventDefault();
     if (!adminTarget) return;
@@ -580,10 +692,14 @@ export default function SuperAdminPage() {
         assignRole
       );
       setBanner({ text: `Assigned ${assignEmail.trim()} as ${assignRole} for ${adminTarget.name}.`, type: 'ok' });
+      if (teamTarget && teamTarget.id === adminTarget.id) {
+        await loadTeamMembers(teamTarget);
+      }
       setAdminTarget(null);
       setAssignEmail('');
       setAssignPassword('');
       setAssignName('');
+      await loadData();
     } catch (err) {
       setBanner({ text: err instanceof Error ? err.message : 'Failed to assign user', type: 'err' });
     } finally {
@@ -814,16 +930,24 @@ export default function SuperAdminPage() {
                             <span>Edit</span>
                           </button>
                           <button
+                            onClick={() => loadTeamMembers(inst)}
+                            title="Manage Team & Teachers"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Users className="h-3.5 w-3.5" />
+                            <span>Team</span>
+                          </button>
+                          <button
                             onClick={() => {
                               setAdminTarget(inst);
                               setAssignEmail(inst.email);
                               setAssignName(inst.contact_person);
                             }}
-                            title="Assign Admin"
+                            title="Assign Admin / Teacher"
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
                           >
                             <UserPlus className="h-3.5 w-3.5" />
-                            <span>Admin</span>
+                            <span>Assign</span>
                           </button>
                           <button
                             onClick={() => {
@@ -868,6 +992,88 @@ export default function SuperAdminPage() {
               </table>
             </div>
           )}
+        </section>
+
+        {/* User Accounts & Approvals */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                User Accounts &amp; Approvals ({profiles.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Approve new accounts so they can create schools, or suspend/delete test accounts.
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-100 text-[11px] font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4">User</th>
+                  <th className="py-2 pr-4">Email</th>
+                  <th className="py-2 pr-4">Approval Status</th>
+                  <th className="py-2 pr-4">Joined</th>
+                  <th className="py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {profiles.map((prof) => {
+                  const statusVal = prof.approval_status ?? 'approved';
+                  return (
+                    <tr key={prof.id}>
+                      <td className="py-2.5 pr-4 font-semibold text-slate-900">
+                        {prof.full_name || prof.email.split('@')[0]}
+                      </td>
+                      <td className="py-2.5 pr-4 font-mono text-[11px] text-slate-600">{prof.email}</td>
+                      <td className="py-2.5 pr-4">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            statusVal === 'approved'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : statusVal === 'pending'
+                                ? 'bg-amber-50 text-amber-700'
+                                : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {statusVal}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-4 text-slate-500">{formatDateShort(prof.created_at)}</td>
+                      <td className="py-2.5 text-right">
+                        <div className="inline-flex flex-wrap gap-1.5">
+                          {statusVal !== 'approved' && (
+                            <button
+                              onClick={() => handleProfileApproval(prof.id, 'approved')}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Approve
+                            </button>
+                          )}
+                          {statusVal === 'approved' && (
+                            <button
+                              onClick={() => handleProfileApproval(prof.id, 'suspended')}
+                              className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              Suspend
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleDeleteUserAccount(prof)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         {/* Manual Payments Queue */}
@@ -1231,6 +1437,103 @@ export default function SuperAdminPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* SCHOOL TEAM / MEMBERS MODAL (Assign, Fire, Re-assign) */}
+      {teamTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Team &amp; Faculty — {teamTarget.name}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Assign teachers/staff, fire members, or re-assign previously fired accounts.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setAdminTarget(teamTarget);
+                    setAssignEmail('');
+                    setAssignName('');
+                    setAssignRole('teacher');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Assign Member
+                </button>
+                <button onClick={() => setTeamTarget(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {teamLoading ? (
+              <p className="py-8 text-center text-xs text-slate-500">Loading members…</p>
+            ) : teamMembers.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500">No members assigned yet.</p>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-100 text-[11px] font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-3">Name &amp; Email</th>
+                    <th className="py-2 pr-3">Role</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {teamMembers.map((m) => (
+                    <tr key={m.member_id}>
+                      <td className="py-2.5 pr-3">
+                        <div className="font-bold text-slate-900">{m.full_name || m.email}</div>
+                        <div className="text-[11px] text-slate-500">{m.email}</div>
+                      </td>
+                      <td className="py-2.5 pr-3 capitalize">{m.role.replace('_', ' ')}</td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            m.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {m.is_active ? 'Active' : 'Fired / Inactive'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <div className="inline-flex gap-1.5">
+                          {m.is_active ? (
+                            <button
+                              onClick={() => handleFireMember(teamTarget.id, m.user_id, false)}
+                              className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              Fire
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handleReassignMember(teamTarget.id, m.email, m.role)}
+                              className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                            >
+                              Re-assign
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleFireMember(teamTarget.id, m.user_id, true)}
+                            className="rounded-lg border border-rose-200 px-2 py-1 font-semibold text-rose-700 hover:bg-rose-50"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
       )}

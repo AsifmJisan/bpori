@@ -1,11 +1,11 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-
-import React, { useEffect, useState } from 'react';
-import { GraduationCap, Phone, Mail, Plus, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { GraduationCap, Phone, Mail, Plus, UserPlus, X } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
-import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
+import { tenantApiFetch, formatBDT } from '@/lib/tenant/api';
+import { getSupabaseClient } from '@/lib/supabase/client';
 
 interface TeacherItem {
   id: string;
@@ -17,12 +17,25 @@ interface TeacherItem {
   email: string;
   qualification: string;
   salary: string;
+  status?: string;
+}
+
+interface PortalMember {
+  member_id: string;
+  user_id: string;
+  role: string;
+  is_active: boolean;
+  email: string;
+  full_name: string;
 }
 
 export default function TeachersPage() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
   const [teachers, setTeachers] = useState<TeacherItem[]>([]);
+  const [members, setMembers] = useState<PortalMember[]>([]);
+  const [institutionId, setInstitutionId] = useState<string>('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
 
   const [name, setName] = useState('');
   const [designation, setDesignation] = useState('Assistant Teacher');
@@ -31,15 +44,38 @@ export default function TeachersPage() {
   const [qualification, setQualification] = useState('');
   const [salary, setSalary] = useState('');
 
-  function loadAll() {
-    tenantApiFetch<{ teachers: TeacherItem[] }>(schoolSlug, '/academics/teachers').then((res) =>
-      setTeachers(res.teachers)
-    );
-  }
+  // Portal User Assignment (Head Teacher assigns/re-assigns teacher by email)
+  const [assignEmail, setAssignEmail] = useState('');
+  const [assignDesignation, setAssignDesignation] = useState('Assistant Teacher');
+  const [assignSubject, setAssignSubject] = useState('General');
+  const [assignMsg, setAssignMsg] = useState('');
+
+  const loadAll = useCallback(async () => {
+    if (!schoolSlug) return;
+    const res = await tenantApiFetch<{ teachers: TeacherItem[] }>(schoolSlug, '/academics/teachers');
+    setTeachers(res.teachers);
+
+    const supabase = getSupabaseClient();
+    const { data: inst } = await supabase
+      .from('institutions')
+      .select('id')
+      .eq('slug', schoolSlug)
+      .maybeSingle();
+
+    if (inst?.id) {
+      setInstitutionId(inst.id);
+      const { data: memData } = await supabase.rpc('list_institution_members', {
+        p_institution_id: inst.id,
+      });
+      if (Array.isArray(memData)) {
+        setMembers(memData as PortalMember[]);
+      }
+    }
+  }, [schoolSlug]);
 
   useEffect(() => {
     loadAll();
-  }, []);
+  }, [loadAll]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
@@ -63,9 +99,50 @@ export default function TeachersPage() {
     loadAll();
   }
 
+  async function handleAssignByEmail(e: React.FormEvent) {
+    e.preventDefault();
+    setAssignMsg('');
+    if (!institutionId) return;
+    const { error } = await getSupabaseClient().rpc('assign_institution_member_by_email', {
+      p_institution_id: institutionId,
+      p_email: assignEmail.trim(),
+      p_role: 'teacher',
+      p_designation: assignDesignation.trim() || 'Assistant Teacher',
+      p_subject: assignSubject.trim() || 'General',
+    });
+    if (error) {
+      setAssignMsg(error.message);
+      return;
+    }
+    setAssignModalOpen(false);
+    setAssignEmail('');
+    await loadAll();
+  }
+
+  async function handleFireOrReassign(member: PortalMember, activate: boolean) {
+    if (!institutionId) return;
+    const supabase = getSupabaseClient();
+    if (activate) {
+      await supabase.rpc('assign_institution_member_by_email', {
+        p_institution_id: institutionId,
+        p_email: member.email,
+        p_role: 'teacher',
+      });
+    } else {
+      await supabase.rpc('fire_institution_member', {
+        p_institution_id: institutionId,
+        p_user_id: member.user_id,
+        p_hard_delete: false,
+      });
+    }
+    await loadAll();
+  }
+
+  const teacherMembers = members.filter((m) => m.role === 'teacher');
+
   return (
     <AppShell>
-      <div className="space-y-5">
+      <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
@@ -75,14 +152,83 @@ export default function TeachersPage() {
               {teachers.length} registered faculty member(s)
             </p>
           </div>
-          <button
-            onClick={() => setModalOpen(true)}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add Teacher</span>
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => {
+                setAssignMsg('');
+                setAssignModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Assign User as Teacher</span>
+            </button>
+            <button
+              onClick={() => setModalOpen(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-slate-800"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add Teacher</span>
+            </button>
+          </div>
         </div>
+
+        {/* Portal User Access for Teachers (Head Teacher can Assign / Fire / Re-assign) */}
+        {teacherMembers.length > 0 && (
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+            <h2 className="mb-3 text-sm font-extrabold text-slate-900">
+              Portal Teacher Accounts (Access Control)
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-100 text-[11px] font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Name</th>
+                    <th className="py-2 pr-4">Email</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {teacherMembers.map((m) => (
+                    <tr key={m.member_id}>
+                      <td className="py-2.5 pr-4 font-semibold text-slate-900">
+                        {m.full_name || m.email}
+                      </td>
+                      <td className="py-2.5 pr-4 font-mono text-[11px] text-slate-600">{m.email}</td>
+                      <td className="py-2.5 pr-4">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            m.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {m.is_active ? 'Active' : 'Fired / Inactive'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-right">
+                        {m.is_active ? (
+                          <button
+                            onClick={() => handleFireOrReassign(m, false)}
+                            className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+                          >
+                            Fire Teacher
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleFireOrReassign(m, true)}
+                            className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                          >
+                            Re-assign Teacher
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {teachers.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center">
@@ -139,6 +285,54 @@ export default function TeachersPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {assignModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+            <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">Assign Registered User as Teacher</h2>
+                <button onClick={() => setAssignModalOpen(false)} className="text-slate-400">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={handleAssignByEmail} className="space-y-3">
+                <input
+                  required
+                  type="email"
+                  value={assignEmail}
+                  onChange={(e) => setAssignEmail(e.target.value)}
+                  placeholder="User's Bpori account email *"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    value={assignDesignation}
+                    onChange={(e) => setAssignDesignation(e.target.value)}
+                    placeholder="Designation"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                  <input
+                    value={assignSubject}
+                    onChange={(e) => setAssignSubject(e.target.value)}
+                    placeholder="Subject"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                {assignMsg && (
+                  <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                    {assignMsg}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-blue-700 py-2.5 text-xs font-bold text-white hover:bg-blue-800"
+                >
+                  Assign Teacher Access
+                </button>
+              </form>
+            </div>
           </div>
         )}
 

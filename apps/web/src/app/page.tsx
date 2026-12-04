@@ -12,12 +12,14 @@ import {
 } from '@/components/bpori/BporiBackdrop';
 import {
   getMyMemberships,
+  getMyProfile,
   getSession,
   sendPasswordReset,
   setRemember,
   signIn,
   signInWithGoogle,
   signOut,
+  signUp,
 } from '@/lib/supabase/client';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,6 +33,9 @@ function friendlyError(err: unknown): string {
   if (message.includes('email not confirmed')) {
     return 'Please confirm your email first. Check your inbox for the confirmation link.';
   }
+  if (message.includes('already registered')) {
+    return 'An account with this email already exists. Try signing in.';
+  }
   if (message.includes('rate limit') || message.includes('too many')) {
     return 'Too many attempts. Please wait a few minutes and try again.';
   }
@@ -42,6 +47,8 @@ function friendlyError(err: unknown): string {
 
 export default function BporiLoginPage() {
   const router = useRouter();
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -53,15 +60,35 @@ export default function BporiLoginPage() {
   });
 
   async function afterSignIn() {
-    const memberships = await getMyMemberships();
-    if (!memberships.length) {
+    const [profile, memberships] = await Promise.all([
+      getMyProfile(),
+      getMyMemberships(),
+    ]);
+
+    if (profile?.is_active === false || profile?.approval_status === 'suspended' || profile?.approval_status === 'rejected') {
       await signOut();
       setMsg({
-        text: 'Your account has no access yet. Please contact your institution administrator.',
+        text: 'Your account is not active. Please contact the Bpori administrator.',
         type: 'error',
       });
       return;
     }
+
+    const canEnterDashboard =
+      memberships.length > 0 || profile?.approval_status === 'approved';
+
+    if (!canEnterDashboard) {
+      await signOut();
+      setMsg({
+        text:
+          profile?.approval_status === 'pending'
+            ? 'Your account is pending Super Admin approval.'
+            : 'Your account has no access yet. Please contact your administrator.',
+        type: 'error',
+      });
+      return;
+    }
+
     setMsg({ text: 'Signed in successfully. Redirecting…', type: 'success' });
     router.replace('/dashboard');
   }
@@ -69,7 +96,13 @@ export default function BporiLoginPage() {
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('error') === 'no_access') {
+      const errParam = params.get('error');
+      if (errParam === 'pending_approval') {
+        setMsg({
+          text: 'Your account is pending Super Admin approval.',
+          type: 'error',
+        });
+      } else if (errParam === 'no_access') {
         setMsg({
           text: 'Your account has no access yet. Please contact your institution administrator.',
           type: 'error',
@@ -101,8 +134,19 @@ export default function BporiLoginPage() {
       setMsg({ text: 'Enter a valid email address.', type: 'error' });
       return;
     }
-    if (password.length < 6) {
-      setMsg({ text: 'Enter your password (at least 6 characters).', type: 'error' });
+    if (password.length < (mode === 'signup' ? 8 : 6)) {
+      setMsg({
+        text:
+          mode === 'signup'
+            ? 'Choose a password of at least 8 characters.'
+            : 'Enter your password (at least 6 characters).',
+        type: 'error',
+      });
+      return;
+    }
+
+    if (mode === 'signup' && fullName.trim().length < 2) {
+      setMsg({ text: 'Enter your full name.', type: 'error' });
       return;
     }
 
@@ -116,9 +160,23 @@ export default function BporiLoginPage() {
     setBusy(true);
     try {
       setRemember(rememberMe);
-      const { error } = await signIn(emailValue, password);
-      if (error) throw error;
-      await afterSignIn();
+      if (mode === 'signup') {
+        const { data, error } = await signUp(emailValue, password, fullName.trim());
+        if (error) throw error;
+        if (data.session) {
+          await signOut();
+        }
+        setMsg({
+          text: 'Account created! It is now awaiting Super Admin approval (check your email if confirmation is enabled).',
+          type: 'success',
+        });
+        setMode('signin');
+        setPassword('');
+      } else {
+        const { error } = await signIn(emailValue, password);
+        if (error) throw error;
+        await afterSignIn();
+      }
     } catch (err) {
       setMsg({ text: friendlyError(err), type: 'error' });
     } finally {
@@ -161,11 +219,6 @@ export default function BporiLoginPage() {
     }
   }
 
-  function handleAccessNote(e: React.MouseEvent) {
-    e.preventDefault();
-    setMsg({ text: 'Accounts are created by your institution administrator.', type: 'success' });
-  }
-
   return (
     <div className="bpori-body">
       <BporiCornerWaves />
@@ -178,10 +231,33 @@ export default function BporiLoginPage() {
           <BporiBrandHeader />
 
           <section className="bpori-card">
-            <h1 className="bpori-page-title">Welcome back!</h1>
-            <p className="bpori-page-subtitle">Sign in to access your institution’s workspace.</p>
+            <h1 className="bpori-page-title">
+              {mode === 'signin' ? 'Welcome back!' : 'Create Account'}
+            </h1>
+            <p className="bpori-page-subtitle">
+              {mode === 'signin'
+                ? 'Sign in to access your institution’s workspace.'
+                : 'Register for a Bpori account (requires Super Admin approval).'}
+            </p>
 
             <form onSubmit={handleSubmit} noValidate>
+              {mode === 'signup' && (
+                <div className="bpori-form-group">
+                  <label className="bpori-form-label" htmlFor="fullName">
+                    Full Name
+                  </label>
+                  <input
+                    className="bpori-form-input"
+                    type="text"
+                    id="fullName"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Enter your full name"
+                    required
+                  />
+                </div>
+              )}
+
               <div className="bpori-form-group">
                 <label className="bpori-form-label" htmlFor="email">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -238,8 +314,8 @@ export default function BporiLoginPage() {
                       setPassword(e.target.value);
                       if (msg.type === 'error') setMsg({ text: '', type: '' });
                     }}
-                    placeholder="Enter your password"
-                    autoComplete="current-password"
+                    placeholder={mode === 'signup' ? 'At least 8 characters' : 'Enter your password'}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                     required
                   />
                   <button
@@ -264,19 +340,21 @@ export default function BporiLoginPage() {
                 </div>
               </div>
 
-              <div className="bpori-form-options">
-                <label className="bpori-remember">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                  />
-                  <span>Remember me</span>
-                </label>
-                <a href="#forgot" onClick={handleForgotPassword}>
-                  Forgot password?
-                </a>
-              </div>
+              {mode === 'signin' && (
+                <div className="bpori-form-options">
+                  <label className="bpori-remember">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                    />
+                    <span>Remember me</span>
+                  </label>
+                  <a href="#forgot" onClick={handleForgotPassword}>
+                    Forgot password?
+                  </a>
+                </div>
+              )}
 
               <button type="submit" className="bpori-primary-button" disabled={busy}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -289,40 +367,44 @@ export default function BporiLoginPage() {
                     strokeLinejoin="round"
                   />
                 </svg>
-                Sign In
+                {mode === 'signin' ? 'Sign In' : 'Create Account'}
               </button>
             </form>
 
-            <div className="bpori-divider">
-              <span>OR</span>
-            </div>
+            {mode === 'signin' && (
+              <>
+                <div className="bpori-divider">
+                  <span>OR</span>
+                </div>
 
-            <button
-              type="button"
-              className="bpori-secondary-button"
-              onClick={handleGoogleLogin}
-              disabled={busy}
-            >
-              <svg viewBox="0 0 48 48" aria-hidden="true">
-                <path
-                  fill="#EA4335"
-                  d="M24 9.5c3.5 0 6.6 1.2 9.1 3.600l6.800-6.800C35.800 2.400 30.300 0 24 0 14.600 0 6.500 5.400 2.600 13.200l7.900 6.100C12.400 13.600 17.700 9.500 24 9.500Z"
-                />
-                <path
-                  fill="#4285F4"
-                  d="M46.500 24.500c0-1.600-.1-3.100-.4-4.500H24v9h12.700c-.6 3-2.300 5.500-4.800 7.200l7.500 5.800c4.400-4.100 7.100-10.100 7.100-17.500Z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M10.500 28.700c-.5-1.500-.8-3.100-.8-4.700s.3-3.200.8-4.700l-7.900-6.100C.9 16.400 0 20.100 0 24s.9 7.600 2.600 10.800l7.900-6.100Z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.500-5.800c-2.100 1.400-4.800 2.300-8.400 2.300-6.300 0-11.600-4.100-13.500-9.800l-7.900 6.100C6.500 42.600 14.600 48 24 48Z"
-                />
-              </svg>
-              Continue with Google
-            </button>
+                <button
+                  type="button"
+                  className="bpori-secondary-button"
+                  onClick={handleGoogleLogin}
+                  disabled={busy}
+                >
+                  <svg viewBox="0 0 48 48" aria-hidden="true">
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.5 0 6.6 1.2 9.1 3.600l6.800-6.800C35.800 2.400 30.300 0 24 0 14.600 0 6.500 5.400 2.600 13.200l7.900 6.100C12.400 13.600 17.700 9.500 24 9.500Z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.500 24.500c0-1.600-.1-3.100-.4-4.500H24v9h12.700c-.6 3-2.300 5.500-4.800 7.200l7.500 5.800c4.400-4.100 7.100-10.100 7.100-17.500Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.500 28.700c-.5-1.500-.8-3.100-.8-4.700s.3-3.200.8-4.700l-7.900-6.100C.9 16.400 0 20.100 0 24s.9 7.600 2.600 10.800l7.900-6.100Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.500-5.800c-2.100 1.400-4.800 2.300-8.400 2.300-6.300 0-11.600-4.100-13.500-9.800l-7.900 6.100C6.500 42.600 14.600 48 24 48Z"
+                    />
+                  </svg>
+                  Continue with Google
+                </button>
+              </>
+            )}
 
             <div
               className={`bpori-message${msg.type ? ` ${msg.type}` : ''}`}
@@ -333,10 +415,19 @@ export default function BporiLoginPage() {
             </div>
 
             <p className="bpori-card-note">
-              Don’t have an account?
+              {mode === 'signin' ? 'Don’t have an account?' : 'Already have an account?'}
               <br />
-              <a href="#access" onClick={handleAccessNote}>
-                Contact your institution administrator for access.
+              <a
+                href="#toggle-auth"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setMsg({ text: '', type: '' });
+                  setMode((prev) => (prev === 'signin' ? 'signup' : 'signin'));
+                }}
+              >
+                {mode === 'signin'
+                  ? 'Create a new account'
+                  : 'Back to Sign In'}
               </a>
             </p>
           </section>

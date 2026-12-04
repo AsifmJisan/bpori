@@ -98,6 +98,8 @@ export interface UserProfile {
   email: string | null;
   phone: string | null;
   avatar_url: string | null;
+  approval_status?: 'pending' | 'approved' | 'rejected' | 'suspended';
+  is_active?: boolean;
 }
 
 export interface InstitutionMembership {
@@ -149,12 +151,21 @@ export const onAuthChange = (cb: (event: AuthChangeEvent, session: Session | nul
 export async function getMyProfile(): Promise<UserProfile | null> {
   const session = await getSession();
   if (!session) return null;
-  const { data, error } = await getSupabaseClient()
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, full_name, email, phone, avatar_url, approval_status, is_active')
+    .eq('id', session.user.id)
+    .single();
+  if (!error) return data as UserProfile;
+
+  // Fallback before migration 0006
+  const { data: legacyData, error: legacyErr } = await supabase
     .from('profiles')
     .select('id, full_name, email, phone, avatar_url')
     .eq('id', session.user.id)
     .single();
-  return error ? null : (data as UserProfile);
+  return legacyErr ? null : (legacyData as UserProfile);
 }
 
 /**
