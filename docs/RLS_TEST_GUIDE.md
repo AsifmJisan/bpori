@@ -13,7 +13,7 @@ The test script [`supabase/tests/rls_isolation_test.sql`](../supabase/tests/rls_
 ## Running Against Supabase
 
 ### Option 1: Supabase SQL Editor
-1. Apply the four migration files in `supabase/migrations/` in numeric order (`0001`, `0002`, `0003`, `0004`).
+1. Apply the five migration files in `supabase/migrations/` in numeric order (`0001`, `0002`, `0003`, `0004`, `0005`).
 2. Paste the contents of `supabase/tests/rls_isolation_test.sql` into the Supabase SQL Editor and run it.
 3. Confirm the output notices `ALL PHASE 2 RLS ISOLATION TESTS PASSED!`.
 
@@ -23,6 +23,7 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040001_p
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040002_rls_policies_and_isolation.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040003_storage_buckets_and_policies.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040004_table_grants.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/202612040005_multi_tenant_school_portal.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_isolation_test.sql
 ```
 

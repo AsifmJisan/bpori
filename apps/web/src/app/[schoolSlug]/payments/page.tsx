@@ -1,0 +1,302 @@
+'use client';
+
+import React, { Suspense, useEffect, useState } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
+import { CreditCard, CheckCircle2, Printer, Search, ArrowLeft } from 'lucide-react';
+import { AppShell } from '@/components/tenant/AppShell';
+import {
+  ReceiptSingularSheet,
+  type PrintableReceipt,
+  type PrintableSchool,
+} from '@/components/tenant/PrintableDocuments';
+import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
+
+interface StudentOption {
+  id: string;
+  studentCode: string;
+  name: string;
+  roll: string;
+  className: string;
+  sectionName: string | null;
+  totalDue: string;
+}
+
+function PaymentsContent() {
+  const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
+  const searchParams = useSearchParams();
+  const initialStudentId = searchParams.get('studentId');
+
+  const [students, setStudents] = useState<StudentOption[]>([]);
+  const [filter, setFilter] = useState('');
+  const [selectedId, setSelectedId] = useState<string>(initialStudentId ?? '');
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<'cash' | 'bkash' | 'nagad' | 'bank'>('cash');
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [receipt, setReceipt] = useState<PrintableReceipt | null>(null);
+  const [school, setSchool] = useState<PrintableSchool | null>(null);
+  const [fullPreview, setFullPreview] = useState(false);
+
+  useEffect(() => {
+    tenantApiFetch<{ students: StudentOption[] }>(schoolSlug, '/students').then((res) => {
+      setStudents(res.students);
+      if (initialStudentId) {
+        const match = res.students.find((s) => String(s.id) === initialStudentId);
+        if (match) {
+          setSelectedId(String(match.id));
+          setAmount(Number(match.totalDue) > 0 ? String(Number(match.totalDue)) : '');
+        }
+      } else if (res.students[0]) {
+        setSelectedId(String(res.students[0].id));
+        setAmount(
+          Number(res.students[0].totalDue) > 0 ? String(Number(res.students[0].totalDue)) : ''
+        );
+      }
+    });
+  }, [initialStudentId]);
+
+  const filteredStudents = students.filter((s) => {
+    if (!filter.trim()) return true;
+    const q = filter.toLowerCase();
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.studentCode.toLowerCase().includes(q) ||
+      s.className.toLowerCase().includes(q)
+    );
+  });
+
+  const activeStudent = students.find((s) => String(s.id) === selectedId);
+
+  async function handleCollect(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeStudent) return;
+    setSubmitting(true);
+    try {
+      const res = await tenantApiFetch<{
+        payment: {
+          receiptNo: string;
+          amount: string;
+          method: string;
+          paidAt: string;
+          collectedBy: string;
+          notes: string;
+        };
+        school: PrintableSchool | null;
+      }>(schoolSlug, '/finance/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: activeStudent.id,
+          amount: Number(amount),
+          method,
+          notes,
+        }),
+      });
+      setSchool(res.school);
+      setReceipt({
+        receiptNo: res.payment.receiptNo,
+        amount: res.payment.amount,
+        method: res.payment.method,
+        paidAt: res.payment.paidAt,
+        collectedBy: res.payment.collectedBy,
+        notes: res.payment.notes,
+        studentName: activeStudent.name,
+        studentCode: activeStudent.studentCode,
+        roll: activeStudent.roll,
+        className: activeStudent.className,
+        sectionName: activeStudent.sectionName,
+      });
+      setFullPreview(true);
+      const refreshed = await tenantApiFetch<{ students: StudentOption[] }>(schoolSlug, '/students');
+      setStudents(refreshed.students);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (fullPreview && receipt) {
+    return (
+      <div className="space-y-4">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setFullPreview(false)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Collect Another Payment</span>
+            </button>
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+              <CheckCircle2 className="h-4 w-4" />
+              Receipt Generated
+            </span>
+          </div>
+          <button
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-slate-800"
+          >
+            <Printer className="h-4 w-4" />
+            <span>Print</span>
+          </button>
+        </div>
+
+        <ReceiptSingularSheet receipt={receipt} school={school} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="no-print">
+        <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">Collect Payment</h1>
+        <p className="text-xs text-slate-500 sm:text-sm">
+          Receive tuition or exam fees and generate QR-verified full-A4 receipts
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <form
+          onSubmit={handleCollect}
+          className="no-print space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-7"
+        >
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-600">
+              Filter Student
+            </label>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Type student name or ID..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-blue-700 focus:bg-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-600">
+              Select Student *
+            </label>
+            <select
+              value={selectedId}
+              onChange={(e) => {
+                setSelectedId(e.target.value);
+                const st = students.find((s) => String(s.id) === e.target.value);
+                if (st) setAmount(Number(st.totalDue) > 0 ? String(Number(st.totalDue)) : '');
+              }}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700 focus:bg-white"
+            >
+              {filteredStudents.length === 0 ? (
+                <option value="">No students enrolled</option>
+              ) : (
+                filteredStudents.slice(0, 100).map((s) => (
+                  <option key={s.id} value={String(s.id)}>
+                    {s.studentCode} — {s.name} ({s.className}) [Due: {formatBDT(s.totalDue)}]
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          {activeStudent && (
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs">
+              <div>
+                <div className="font-bold text-slate-900">{activeStudent.name}</div>
+                <div className="text-slate-600">
+                  {activeStudent.className} • Roll: {activeStudent.roll || '—'}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[11px] text-slate-500">Current Due</div>
+                <div className="font-mono-num text-sm font-extrabold text-rose-700">
+                  {formatBDT(activeStudent.totalDue)}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600">
+                Payment Amount (৳) *
+              </label>
+              <input
+                required
+                type="number"
+                min="1"
+                step="0.01"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Enter amount"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold font-mono-num outline-none focus:border-blue-700"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-600">
+                Payment Method
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(['cash', 'bkash', 'nagad', 'bank'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMethod(m)}
+                    className={`rounded-xl py-2.5 text-xs font-bold uppercase transition ${
+                      method === m
+                        ? 'bg-slate-900 text-white shadow-2xs'
+                        : 'border border-slate-200 bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-600">
+              Notes (Optional)
+            </label>
+            <input
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Payment notes..."
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting || !activeStudent}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 py-3 text-sm font-bold text-white shadow-2xs transition hover:bg-emerald-800 disabled:opacity-50"
+          >
+            <CreditCard className="h-4 w-4" />
+            <span>{submitting ? 'Processing Payment...' : 'Confirm & Generate Receipt'}</span>
+          </button>
+        </form>
+
+        <div className="lg:col-span-5">
+          <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/70 p-8 text-center">
+            <CreditCard className="mb-2 h-8 w-8 text-slate-300" />
+            <div className="text-sm font-bold text-slate-600">Official Receipt Preview</div>
+            <p className="mt-1 text-xs text-slate-400">
+              Submit a payment on the left to open the full-A4 QR-verified receipt.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function PaymentsPage() {
+  return (
+    <AppShell>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">Loading...</div>}>
+        <PaymentsContent />
+      </Suspense>
+    </AppShell>
+  );
+}

@@ -9,6 +9,7 @@ import {
   getMyMemberships,
   getMyProfile,
   getSession,
+  getSupabaseClient,
   signOut,
   type InstitutionMembership,
 } from '@/lib/supabase/client';
@@ -25,13 +26,22 @@ function formatRole(role: string): string {
   return ROLE_LABELS[role] ?? role;
 }
 
+interface TenantSummary {
+  id: string;
+  slug: string;
+  name: string;
+  code: string;
+  status: string;
+}
+
 export default function BporiDashboardPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [displayName, setDisplayName] = useState('Loading workspace…');
   const [email, setEmail] = useState('');
-  const [primary, setPrimary] = useState<InstitutionMembership | null>(null);
+  const [memberships, setMemberships] = useState<InstitutionMembership[]>([]);
+  const [tenants, setTenants] = useState<TenantSummary[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,19 +52,23 @@ export default function BporiDashboardPage() {
         return;
       }
 
-      const [profile, memberships] = await Promise.all([
+      const [profile, myMemberships] = await Promise.all([
         getMyProfile(),
         getMyMemberships(),
       ]);
 
-      if (!memberships.length) {
+      if (!myMemberships.length) {
         await signOut();
         router.replace('/?error=no_access');
         return;
       }
 
+      const { data: instRows } = await getSupabaseClient()
+        .from('institutions')
+        .select('id, slug, name, code, status')
+        .order('created_at', { ascending: false });
+
       if (cancelled) return;
-      const first = memberships[0];
       const name =
         (profile?.full_name && profile.full_name.trim()) ||
         (session.user.user_metadata?.full_name as string | undefined) ||
@@ -63,7 +77,8 @@ export default function BporiDashboardPage() {
 
       setDisplayName(`Welcome back, ${name}!`);
       setEmail(session.user.email ?? '');
-      setPrimary(first);
+      setMemberships(myMemberships);
+      setTenants((instRows ?? []) as TenantSummary[]);
       setLoading(false);
     })();
 
@@ -78,6 +93,8 @@ export default function BporiDashboardPage() {
     router.replace('/');
   }
 
+  const primary = memberships[0] ?? null;
+  const isSuperAdmin = memberships.some((m) => m.role === 'super_admin');
   const roleText = primary ? formatRole(primary.role) : 'Loading…';
   const institutionText = primary
     ? primary.institution_name || primary.institution_id || 'Global / Platform'
@@ -115,6 +132,15 @@ export default function BporiDashboardPage() {
             </div>
 
             <div className="bpori-dash-actions">
+              {isSuperAdmin && (
+                <Link
+                  href="/super-admin"
+                  className="bpori-primary-button bpori-dash-signout"
+                  style={{ textDecoration: 'none', padding: '0 16px', width: 'auto' }}
+                >
+                  Super Admin Console
+                </Link>
+              )}
               <span className="bpori-dash-role-pill">{roleText}</span>
               <button
                 type="button"
@@ -134,9 +160,7 @@ export default function BporiDashboardPage() {
                 <h1 className="bpori-dash-title">{displayName}</h1>
                 <p className="bpori-dash-subtitle">{email}</p>
               </div>
-              <div className="bpori-dash-status-badge">
-                {loading ? 'Verifying Session' : 'Active Session'}
-              </div>
+              <div className="bpori-dash-status-badge">Active Session</div>
             </div>
 
             <div className="bpori-dash-meta-grid">
@@ -158,45 +182,39 @@ export default function BporiDashboardPage() {
           </section>
 
           <section className="bpori-dash-grid" aria-label="Workspace modules">
-            <Link href="/fisc" className="bpori-card bpori-dash-module">
-              <div className="bpori-dash-module-icon" aria-hidden="true">
-                🎓
-              </div>
-              <h2>FISC Portal (/fisc)</h2>
-              <p>Open Future International School &amp; College academic &amp; finance portal.</p>
-            </Link>
+            {isSuperAdmin && (
+              <Link href="/super-admin" className="bpori-card bpori-dash-module">
+                <div className="bpori-dash-module-icon" aria-hidden="true">
+                  🏫
+                </div>
+                <h2>Manage All Schools (CRUD)</h2>
+                <p>
+                  Create new school websites, edit details, assign admins, approve or suspend tenants, and manage subscriptions.
+                </p>
+              </Link>
+            )}
 
-            <article className="bpori-card bpori-dash-module">
-              <div className="bpori-dash-module-icon" aria-hidden="true">
-                🏫
-              </div>
-              <h2>Institutions</h2>
-              <p>Manage schools, campuses, and institutional settings.</p>
-            </article>
+            {tenants.map((t) => (
+              <Link key={t.id} href={`/${t.slug}`} className="bpori-card bpori-dash-module">
+                <div className="bpori-dash-module-icon" aria-hidden="true">
+                  🎓
+                </div>
+                <h2>{t.name}</h2>
+                <p>
+                  Open portal at <strong>/{t.slug}</strong> ({t.status}) · Public site at /{t.slug}/school
+                </p>
+              </Link>
+            ))}
 
-            <article className="bpori-card bpori-dash-module">
-              <div className="bpori-dash-module-icon" aria-hidden="true">
-                👥
-              </div>
-              <h2>Users &amp; Roles</h2>
-              <p>Review staff, teachers, and role assignments.</p>
-            </article>
-
-            <article className="bpori-card bpori-dash-module">
-              <div className="bpori-dash-module-icon" aria-hidden="true">
-                📚
-              </div>
-              <h2>Academic Records</h2>
-              <p>Access classes, students, and learning resources.</p>
-            </article>
-
-            <article className="bpori-card bpori-dash-module">
-              <div className="bpori-dash-module-icon" aria-hidden="true">
-                📊
-              </div>
-              <h2>Reports</h2>
-              <p>View platform activity and institutional summaries.</p>
-            </article>
+            {isSuperAdmin && tenants.length === 0 && (
+              <Link href="/super-admin" className="bpori-card bpori-dash-module">
+                <div className="bpori-dash-module-icon" aria-hidden="true">
+                  ➕
+                </div>
+                <h2>Add Your First School</h2>
+                <p>Launch a new tenant portal under bpori.com/&lt;school-name&gt; with zero code changes.</p>
+              </Link>
+            )}
           </section>
 
           <footer className="bpori-footer">© 2026 Bpori.com · Education Management Platform</footer>
