@@ -86,6 +86,7 @@ function AdmitCardTemplate({
   student,
   exam,
   school,
+  schedules = [],
   fullPage = false,
 }: {
   student: PrintableStudent;
@@ -99,6 +100,9 @@ function AdmitCardTemplate({
   const origin = useAppOrigin();
   const verifyPath = getAdmitVerifyPath(schoolSlug, student.studentCode, exam?.id);
   const qrValue = origin ? `${origin}${verifyPath}` : verifyPath;
+  const studentSchedules = schedules.filter(
+    (s) => !student.classId || String(s.classId) === String(student.classId)
+  );
 
   const metaPill = [
     school?.establishedYear ? `Since ${school.establishedYear}` : '',
@@ -269,6 +273,40 @@ function AdmitCardTemplate({
             </div>
           )}
         </div>
+
+        {fullPage && studentSchedules.length > 0 && (
+          <div className="mt-5">
+            <div className="mb-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+              Examination Routine &amp; Hall Schedule
+            </div>
+            <table className="w-full border-collapse border border-slate-300 text-left text-xs">
+              <thead className="bg-slate-100 text-[11px] font-bold text-slate-700">
+                <tr>
+                  <th className="border border-slate-300 px-2.5 py-1.5">Date</th>
+                  <th className="border border-slate-300 px-2.5 py-1.5">Subject</th>
+                  <th className="border border-slate-300 px-2.5 py-1.5">Time</th>
+                  <th className="border border-slate-300 px-2.5 py-1.5">Room / Hall</th>
+                </tr>
+              </thead>
+              <tbody>
+                {studentSchedules.map((sc) => (
+                  <tr key={sc.id}>
+                    <td className="border border-slate-300 px-2.5 py-1 font-mono-num">
+                      {sc.examDate}
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-1 font-semibold text-slate-900">
+                      {sc.subject}
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-1">
+                      {sc.startTime} - {sc.endTime}
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-1">{sc.room}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* 4. Footer Strip */}

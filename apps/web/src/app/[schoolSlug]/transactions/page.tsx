@@ -11,6 +11,7 @@ import {
   CheckSquare,
   Square,
   ArrowLeft,
+  Search,
 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import {
@@ -32,6 +33,8 @@ export default function TransactionsPage() {
   const { school: tenantSchool } = useTenant();
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+  const [methodFilter, setMethodFilter] = useState<'all' | 'cash' | 'bkash' | 'nagad' | 'bank'>('all');
   const [previewMode, setPreviewMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -60,6 +63,20 @@ export default function TransactionsPage() {
       .finally(() => setLoading(false));
   }, [schoolSlug]);
 
+  const filteredPayments = payments.filter((p) => {
+    if (methodFilter !== 'all' && p.method.toLowerCase() !== methodFilter) return false;
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      p.receiptNo.toLowerCase().includes(q) ||
+      p.studentName.toLowerCase().includes(q) ||
+      p.studentCode.toLowerCase().includes(q) ||
+      p.className.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredTotal = filteredPayments.reduce((sum, p) => sum + Number(p.amount), 0);
+
   function toggleOne(id: string) {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -67,10 +84,12 @@ export default function TransactionsPage() {
   }
 
   function toggleAll() {
-    if (selectedIds.length === payments.length) {
-      setSelectedIds([]);
+    const visibleIds = filteredPayments.map((p) => p.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
     } else {
-      setSelectedIds(payments.map((p) => p.id));
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
     }
   }
 
@@ -138,14 +157,16 @@ export default function TransactionsPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {payments.length > 0 && (
+            {filteredPayments.length > 0 && (
               <button
                 onClick={toggleAll}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
                 <CheckSquare className="h-4 w-4" />
                 <span>
-                  {selectedIds.length === payments.length ? 'Unselect All' : 'Select All'}
+                  {filteredPayments.every((p) => selectedIds.includes(p.id))
+                    ? 'Unselect All'
+                    : 'Select All'}
                 </span>
               </button>
             )}
@@ -172,14 +193,45 @@ export default function TransactionsPage() {
           </div>
         </div>
 
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative sm:w-64">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search receipt, student, ID..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs outline-none focus:border-blue-700 focus:bg-white"
+              />
+            </div>
+            <select
+              value={methodFilter}
+              onChange={(e) => setMethodFilter(e.target.value as typeof methodFilter)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+            >
+              <option value="all">All Methods</option>
+              <option value="cash">Cash</option>
+              <option value="bkash">bKash</option>
+              <option value="nagad">Nagad</option>
+              <option value="bank">Bank</option>
+            </select>
+          </div>
+          <div className="text-xs font-semibold text-slate-600">
+            Showing {filteredPayments.length} receipt(s) • Total:{' '}
+            <span className="font-mono-num font-extrabold text-emerald-700">
+              {formatBDT(filteredTotal)}
+            </span>
+          </div>
+        </div>
+
         {loading ? (
           <div className="rounded-2xl bg-white p-10 text-center text-sm text-slate-400">
             Loading transactions...
           </div>
-        ) : payments.length === 0 ? (
+        ) : filteredPayments.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center">
             <ArrowLeftRight className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-            <p className="text-sm font-semibold text-slate-600">No transactions recorded yet</p>
+            <p className="text-sm font-semibold text-slate-600">No transactions match</p>
             <Link
               href={tenantHref(schoolSlug, '/payments')}
               className="mt-3 inline-block rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
@@ -190,7 +242,7 @@ export default function TransactionsPage() {
         ) : (
           <>
             <div className="grid grid-cols-1 gap-2.5 md:hidden">
-              {payments.map((p) => {
+              {filteredPayments.map((p) => {
                 const checked = selectedIds.includes(p.id);
                 return (
                   <div
@@ -254,7 +306,7 @@ export default function TransactionsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {payments.map((p) => {
+                  {filteredPayments.map((p) => {
                     const checked = selectedIds.includes(p.id);
                     return (
                       <tr

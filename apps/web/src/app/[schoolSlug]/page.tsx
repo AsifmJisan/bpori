@@ -72,6 +72,10 @@ interface DashboardData {
     category: string;
     publishedAt: string;
   }[];
+  todayAttendance?: {
+    status: string;
+    total: number;
+  }[];
 }
 
 export default function DashboardPage() {
@@ -103,6 +107,11 @@ export default function DashboardPage() {
   });
 
   const maxClassStudents = Math.max(1, ...allClasses.map((c) => c.studentCount));
+  const attMap = new Map((data?.todayAttendance ?? []).map((a) => [a.status, a.total]));
+  const todayPresent = attMap.get('present') ?? 0;
+  const todayLate = attMap.get('late') ?? 0;
+  const todayAbsent = attMap.get('absent') ?? 0;
+  const todayTotalMarked = todayPresent + todayLate + todayAbsent + (attMap.get('leave') ?? 0);
 
   return (
     <AppShell>
@@ -295,6 +304,52 @@ export default function DashboardPage() {
           </div>
         </section>
 
+        {/* Today's Operations Strip */}
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+          <Link
+            href={tenantHref(schoolSlug, '/attendance')}
+            className="flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-5 py-3.5 shadow-2xs transition hover:border-slate-300"
+          >
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Today&apos;s Attendance</div>
+              <div className="mt-0.5 text-sm font-bold text-slate-900 font-mono-num">
+                {loading
+                  ? '—'
+                  : todayTotalMarked > 0
+                  ? `${todayPresent} Present • ${todayLate} Late • ${todayAbsent} Absent`
+                  : 'Not marked yet'}
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link>
+
+          <Link
+            href={tenantHref(schoolSlug, '/teachers')}
+            className="flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-5 py-3.5 shadow-2xs transition hover:border-slate-300"
+          >
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Faculty Members</div>
+              <div className="mt-0.5 text-sm font-bold text-slate-900 font-mono-num">
+                {loading ? '—' : `${data?.kpis.totalTeachers ?? 0} Registered Teacher(s)`}
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link>
+
+          <Link
+            href={tenantHref(schoolSlug, '/admissions')}
+            className="flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-5 py-3.5 shadow-2xs transition hover:border-slate-300"
+          >
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Pending Admissions</div>
+              <div className="mt-0.5 text-sm font-bold text-slate-900 font-mono-num">
+                {loading ? '—' : `${data?.kpis.pendingAdmissions ?? 0} Application(s)`}
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link>
+        </div>
+
         {/* Main 2-column grid */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Class Statistics */}
@@ -437,9 +492,10 @@ export default function DashboardPage() {
                 ) : (
                   <div className="space-y-2.5">
                     {data.recentPayments.map((p) => (
-                      <div
+                      <Link
                         key={p.id}
-                        className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-2.5"
+                        href={tenantHref(schoolSlug, `/students/${p.studentId}`)}
+                        className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-2.5 transition hover:border-slate-200 hover:bg-slate-100/70"
                       >
                         <div className="min-w-0">
                           <div className="truncate text-sm font-semibold text-slate-800">
@@ -457,7 +513,7 @@ export default function DashboardPage() {
                             {formatDateShort(p.paidAt)}
                           </div>
                         </div>
-                      </div>
+                      </Link>
                     ))}
                   </div>
                 )}
@@ -512,7 +568,7 @@ export default function DashboardPage() {
                   <h2 className="text-sm font-bold text-slate-900">Notice Board</h2>
                 </div>
                 <Link
-                  href={tenantHref(schoolSlug, '/settings')}
+                  href={tenantHref(schoolSlug, '/settings?section=notices')}
                   className="text-xs font-semibold text-blue-700 hover:underline"
                 >
                   Publish

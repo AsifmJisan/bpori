@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Phone,
@@ -13,6 +13,10 @@ import {
   Award,
   CalendarCheck,
   Camera,
+  Pencil,
+  Trash2,
+  Plus,
+  X,
 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { tenantApiFetch, formatBDT, formatDateShort, tenantHref } from '@/lib/tenant/api';
@@ -23,16 +27,21 @@ interface StudentDetailResponse {
     studentCode: string;
     name: string;
     roll: string;
+    classId: string;
     className: string;
+    sectionId: string | null;
     sectionName: string | null;
     session: string;
     academicYear: string;
     department: string;
     gender: string;
+    dateOfBirth?: string;
     phone: string;
     guardianName: string;
+    motherName?: string;
     guardianPhone: string;
     address: string;
+    extraFields?: Record<string, string>;
     photoUrl: string;
     status: string;
   };
@@ -66,17 +75,47 @@ interface StudentDetailResponse {
   }[];
 }
 
+interface ClassOption {
+  id: string;
+  name: string;
+  sections: { id: string; name: string }[];
+}
+
 export default function StudentProfilePage() {
   const params = useParams<{ schoolSlug: string; id: string }>();
+  const router = useRouter();
   const schoolSlug = params?.schoolSlug ?? '';
   const [data, setData] = useState<StudentDetailResponse | null>(null);
+  const [classes, setClasses] = useState<ClassOption[]>([]);
   const [tab, setTab] = useState<'overview' | 'fees' | 'results' | 'attendance'>('overview');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState('');
 
-  useEffect(() => {
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editRoll, setEditRoll] = useState('');
+  const [editClassId, setEditClassId] = useState('');
+  const [editSectionId, setEditSectionId] = useState('');
+  const [editDepartment, setEditDepartment] = useState('');
+  const [editGender, setEditGender] = useState('Male');
+  const [editDob, setEditDob] = useState('');
+  const [editGuardian, setEditGuardian] = useState('');
+  const [editMotherName, setEditMotherName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editStatus, setEditStatus] = useState('active');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [invTitle, setInvTitle] = useState('');
+  const [invCategory, setInvCategory] = useState<'tuition' | 'exam' | 'admission' | 'previous_due' | 'other'>('tuition');
+  const [invAmount, setInvAmount] = useState('');
+  const [savingInv, setSavingInv] = useState(false);
+
+  const loadStudent = useCallback(() => {
     if (!schoolSlug || !params?.id) return;
     setLoading(true);
     setLoadError('');
@@ -87,6 +126,118 @@ export default function StudentProfilePage() {
       )
       .finally(() => setLoading(false));
   }, [schoolSlug, params?.id]);
+
+  useEffect(() => {
+    loadStudent();
+    if (schoolSlug) {
+      tenantApiFetch<{ classes: ClassOption[] }>(schoolSlug, '/academics/classes')
+        .then((res) => setClasses(res.classes))
+        .catch(() => {});
+    }
+  }, [loadStudent, schoolSlug]);
+
+  function openEditModal() {
+    if (!data) return;
+    const s = data.student;
+    setEditName(s.name);
+    setEditRoll(s.roll);
+    setEditClassId(s.classId || '');
+    setEditSectionId(s.sectionId || '');
+    setEditDepartment(s.department || 'General');
+    setEditGender(s.gender || 'Male');
+    setEditDob(s.dateOfBirth || '');
+    setEditGuardian(s.guardianName || '');
+    setEditMotherName(s.motherName || '');
+    setEditPhone(s.guardianPhone || s.phone || '');
+    setEditAddress(s.address || '');
+    setEditStatus(s.status || 'active');
+    setActionError('');
+    setEditOpen(true);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!data) return;
+    setSavingEdit(true);
+    setActionError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/students/${data.student.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editName,
+          roll: editRoll,
+          classId: editClassId,
+          sectionId: editSectionId || null,
+          department: editDepartment,
+          gender: editGender,
+          dateOfBirth: editDob || null,
+          guardianName: editGuardian,
+          motherName: editMotherName,
+          phone: editPhone,
+          guardianPhone: editPhone,
+          address: editAddress,
+          status: editStatus,
+        }),
+      });
+      setEditOpen(false);
+      loadStudent();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update student.');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleDeleteStudent() {
+    if (!data) return;
+    if (!window.confirm(`Delete student "${data.student.name}"? This removes their attendance, marks, and fee records.`)) {
+      return;
+    }
+    setActionError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/students/${data.student.id}`, { method: 'DELETE' });
+      router.replace(tenantHref(schoolSlug, '/students'));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete student.');
+    }
+  }
+
+  async function handleAddInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!data || !(Number(invAmount) > 0)) return;
+    setSavingInv(true);
+    setActionError('');
+    try {
+      await tenantApiFetch(schoolSlug, '/finance/invoices', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: data.student.id,
+          title: invTitle.trim(),
+          category: invCategory,
+          amount: Number(invAmount),
+        }),
+      });
+      setInvoiceOpen(false);
+      setInvTitle('');
+      setInvAmount('');
+      loadStudent();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to create invoice.');
+    } finally {
+      setSavingInv(false);
+    }
+  }
+
+  async function handleDeleteInvoice(invId: string) {
+    if (!window.confirm('Delete this fee invoice?')) return;
+    setActionError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/finance/invoices/${invId}`, { method: 'DELETE' });
+      loadStudent();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete invoice.');
+    }
+  }
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -142,10 +293,17 @@ export default function StudentProfilePage() {
     0
   );
 
+  const editClassObj = classes.find((c) => String(c.id) === String(editClassId));
+
   return (
     <AppShell>
       <div className="space-y-5">
-        <div className="flex items-center justify-between">
+        {actionError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+            {actionError}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href={tenantHref(schoolSlug, '/students')}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
@@ -153,7 +311,23 @@ export default function StudentProfilePage() {
             <ArrowLeft className="h-4 w-4" />
             <span>Back to Students</span>
           </Link>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={openEditModal}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>Edit</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteStudent}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete</span>
+            </button>
             <Link
               href={tenantHref(schoolSlug, `/admit-cards?studentId=${student.id}`)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
@@ -213,8 +387,15 @@ export default function StudentProfilePage() {
               <div className="flex flex-wrap gap-3 pt-2 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1">
                   <User className="h-3.5 w-3.5 text-slate-400" />
-                  Guardian: {student.guardianName || 'N/A'}
+                  Father/Guardian: {student.guardianName || 'N/A'}
                 </span>
+                {student.motherName && <span>Mother: {student.motherName}</span>}
+                {student.dateOfBirth && <span>DOB: {student.dateOfBirth}</span>}
+                {student.extraFields?.bloodGroup && <span>Blood: {student.extraFields.bloodGroup}</span>}
+                {student.extraFields?.religion && <span>Religion: {student.extraFields.religion}</span>}
+                {student.extraFields?.birthRegNo && (
+                  <span>Birth Reg/NID: {student.extraFields.birthRegNo}</span>
+                )}
                 <span className="inline-flex items-center gap-1">
                   <Phone className="h-3.5 w-3.5 text-slate-400" />
                   {student.phone || student.guardianPhone || 'N/A'}
@@ -360,7 +541,17 @@ export default function StudentProfilePage() {
 
         {tab === 'fees' && (
           <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-bold text-slate-900">Fee Invoices</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900">Fee Invoices</h2>
+              <button
+                type="button"
+                onClick={() => setInvoiceOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Invoice</span>
+              </button>
+            </div>
             {invoices.length === 0 ? (
               <p className="text-xs text-slate-400">No fee invoices created for this student yet.</p>
             ) : (
@@ -375,7 +566,7 @@ export default function StudentProfilePage() {
                       <div className="text-sm font-bold text-slate-800">{inv.title}</div>
                       <div className="text-xs text-slate-500">Due Date: {inv.dueDate || '—'}</div>
                     </div>
-                    <div className="flex items-center gap-4 text-xs">
+                    <div className="flex flex-wrap items-center gap-4 text-xs">
                       <div>
                         <span className="text-slate-400">Total: </span>
                         <span className="font-mono-num font-bold">{formatBDT(inv.amount)}</span>
@@ -389,6 +580,16 @@ export default function StudentProfilePage() {
                       <span className="rounded-md bg-slate-200 px-2.5 py-0.5 text-[10px] font-bold uppercase">
                         {inv.status}
                       </span>
+                      {Number(inv.paidAmount) === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteInvoice(inv.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                          title="Delete unpaid invoice"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -457,6 +658,185 @@ export default function StudentProfilePage() {
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {editOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+            <div className="animate-scale-in w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">Edit Student Profile</h2>
+                <button onClick={() => setEditOpen(false)} className="text-slate-400 hover:text-slate-700">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveEdit} className="space-y-3">
+                <input
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="Full Name *"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <select
+                    value={editClassId}
+                    onChange={(e) => {
+                      setEditClassId(e.target.value);
+                      const cl = classes.find((c) => String(c.id) === e.target.value);
+                      setEditSectionId(cl?.sections[0] ? String(cl.sections[0].id) : '');
+                    }}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={editSectionId}
+                    onChange={(e) => setEditSectionId(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    <option value="">Main / None</option>
+                    {(editClassObj?.sections ?? []).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <input
+                    value={editRoll}
+                    onChange={(e) => setEditRoll(e.target.value)}
+                    placeholder="Roll"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                  <select
+                    value={editGender}
+                    onChange={(e) => setEditGender(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="graduated">Graduated</option>
+                    <option value="transferred">Transferred</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    value={editGuardian}
+                    onChange={(e) => setEditGuardian(e.target.value)}
+                    placeholder="Father / Guardian Name"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                  />
+                  <input
+                    value={editMotherName}
+                    onChange={(e) => setEditMotherName(e.target.value)}
+                    placeholder="Mother's Name"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    placeholder="Phone"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                  />
+                  <input
+                    type="date"
+                    value={editDob}
+                    onChange={(e) => setEditDob(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    value={editDepartment}
+                    onChange={(e) => setEditDepartment(e.target.value)}
+                    placeholder="Department"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                  />
+                  <input
+                    value={editAddress}
+                    onChange={(e) => setEditAddress(e.target.value)}
+                    placeholder="Address"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
+                >
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {invoiceOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+            <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">Create Fee Invoice</h2>
+                <button onClick={() => setInvoiceOpen(false)} className="text-slate-400 hover:text-slate-700">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={handleAddInvoice} className="space-y-3">
+                <input
+                  required
+                  value={invTitle}
+                  onChange={(e) => setInvTitle(e.target.value)}
+                  placeholder="Invoice Title (e.g. Exam Fee) *"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <select
+                    value={invCategory}
+                    onChange={(e) => setInvCategory(e.target.value as typeof invCategory)}
+                    className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  >
+                    <option value="tuition">Tuition</option>
+                    <option value="exam">Exam</option>
+                    <option value="admission">Admission</option>
+                    <option value="previous_due">Previous Due</option>
+                    <option value="other">Other</option>
+                  </select>
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    value={invAmount}
+                    onChange={(e) => setInvAmount(e.target.value)}
+                    placeholder="Amount (৳) *"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingInv}
+                  className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
+                >
+                  {savingInv ? 'Creating...' : 'Create Invoice'}
+                </button>
+              </form>
+            </div>
           </div>
         )}
       </div>

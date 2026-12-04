@@ -12,6 +12,9 @@ import {
   IdCard,
   X,
   Filter,
+  ListOrdered,
+  Camera,
+  Save,
 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
@@ -49,6 +52,7 @@ function StudentsContent() {
   const [search, setSearch] = useState('');
   const [classId, setClassId] = useState(initialClassId);
   const [sectionId, setSectionId] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('active');
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -58,9 +62,44 @@ function StudentsContent() {
   const [formRoll, setFormRoll] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formGuardian, setFormGuardian] = useState('');
+  const [formMotherName, setFormMotherName] = useState('');
+  const [formDob, setFormDob] = useState('');
   const [formGender, setFormGender] = useState('Male');
+  const [formDepartment, setFormDepartment] = useState('General');
+  const [formAddress, setFormAddress] = useState('');
+  const [formPhotoFile, setFormPhotoFile] = useState<File | null>(null);
+  const [formPhotoPreview, setFormPhotoPreview] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Bulk Roll Assignment Modal state
+  const [rollModalOpen, setRollModalOpen] = useState(false);
+  const [rollClassId, setRollClassId] = useState('');
+  const [rollSectionId, setRollSectionId] = useState('all');
+  const [rollEntries, setRollEntries] = useState<
+    { studentId: string; studentCode: string; name: string; sectionName: string | null; roll: string }[]
+  >([]);
+  const [loadingRolls, setLoadingRolls] = useState(false);
+  const [savingRolls, setSavingRolls] = useState(false);
+  const [toast, setToast] = useState('');
   const [error, setError] = useState('');
+
+  const fetchSuggestedRoll = useCallback(
+    async (cId: string, sId: string) => {
+      if (!schoolSlug || !cId) return;
+      try {
+        const params = new URLSearchParams({ classId: cId });
+        if (sId) params.set('sectionId', sId);
+        const res = await tenantApiFetch<{ nextRoll: string }>(
+          schoolSlug,
+          `/students/next-roll?${params.toString()}`
+        );
+        setFormRoll(res.nextRoll);
+      } catch {
+        // ignore
+      }
+    },
+    [schoolSlug]
+  );
 
   useEffect(() => {
     if (!schoolSlug) return;
@@ -68,14 +107,85 @@ function StudentsContent() {
       .then((res) => {
         setClasses(res.classes);
         if (res.classes.length > 0) {
-          setFormClassId((prev) => prev || String(res.classes[0].id));
-          if (res.classes[0].sections[0]) {
-            setFormSectionId((prev) => prev || String(res.classes[0].sections[0].id));
-          }
+          const cId = String(res.classes[0]!.id);
+          const sId = res.classes[0]!.sections[0] ? String(res.classes[0]!.sections[0].id) : '';
+          setFormClassId((prev) => prev || cId);
+          setFormSectionId((prev) => prev || sId);
+          setRollClassId((prev) => prev || cId);
         }
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load classes'));
   }, [schoolSlug]);
+
+  const loadRollRoster = useCallback(
+    async (cId = rollClassId, sId = rollSectionId) => {
+      if (!schoolSlug || !cId) return;
+      setLoadingRolls(true);
+      try {
+        const params = new URLSearchParams({ classId: cId, status: 'active' });
+        if (sId !== 'all') params.set('sectionId', sId);
+        const res = await tenantApiFetch<{ students: StudentRow[] }>(
+          schoolSlug,
+          `/students?${params.toString()}`
+        );
+        setRollEntries(
+          res.students.map((st) => ({
+            studentId: st.id,
+            studentCode: st.studentCode,
+            name: st.name,
+            sectionName: st.sectionName,
+            roll: st.roll || '',
+          }))
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load students for roll assignment.');
+      } finally {
+        setLoadingRolls(false);
+      }
+    },
+    [schoolSlug, rollClassId, rollSectionId]
+  );
+
+  function openAssignRollsModal() {
+    const cId = classId !== 'all' ? classId : rollClassId || (classes[0]?.id ?? '');
+    const sId = classId !== 'all' ? sectionId : 'all';
+    setRollClassId(cId);
+    setRollSectionId(sId);
+    setRollModalOpen(true);
+    if (cId) loadRollRoster(cId, sId);
+  }
+
+  function autoNumberRolls(sortAlphabetically: boolean) {
+    setRollEntries((prev) => {
+      const next = sortAlphabetically
+        ? [...prev].sort((a, b) => a.name.localeCompare(b.name))
+        : [...prev];
+      return next.map((item, idx) => ({ ...item, roll: String(idx + 1) }));
+    });
+  }
+
+  async function handleSaveRolls(e: React.FormEvent) {
+    e.preventDefault();
+    if (rollEntries.length === 0) return;
+    setSavingRolls(true);
+    setError('');
+    try {
+      await tenantApiFetch(schoolSlug, '/students/assign-rolls', {
+        method: 'POST',
+        body: JSON.stringify({
+          entries: rollEntries.map((r) => ({ studentId: r.studentId, roll: r.roll })),
+        }),
+      });
+      setRollModalOpen(false);
+      setToast(`Updated roll numbers for ${rollEntries.length} student(s).`);
+      setTimeout(() => setToast(''), 4000);
+      loadStudents();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save roll numbers.');
+    } finally {
+      setSavingRolls(false);
+    }
+  }
 
   const loadStudents = useCallback(() => {
     if (!schoolSlug) return;
@@ -85,12 +195,13 @@ function StudentsContent() {
     if (search.trim()) params.set('search', search.trim());
     if (classId !== 'all') params.set('classId', classId);
     if (sectionId !== 'all') params.set('sectionId', sectionId);
+    params.set('status', statusFilter);
 
     tenantApiFetch<{ students: StudentRow[] }>(schoolSlug, `/students?${params.toString()}`)
       .then((res) => setStudents(res.students))
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load students'))
       .finally(() => setLoading(false));
-  }, [schoolSlug, search, classId, sectionId]);
+  }, [schoolSlug, search, classId, sectionId, statusFilter]);
 
   useEffect(() => {
     const timer = setTimeout(loadStudents, 180);
@@ -99,6 +210,7 @@ function StudentsContent() {
 
   const activeClassObj = classes.find((c) => String(c.id) === classId);
   const formClassObj = classes.find((c) => String(c.id) === formClassId);
+  const rollClassObj = classes.find((c) => String(c.id) === rollClassId);
 
   async function handleCreateStudent(e: React.FormEvent) {
     e.preventDefault();
@@ -109,7 +221,7 @@ function StudentsContent() {
     setSaving(true);
     setError('');
     try {
-      await tenantApiFetch(schoolSlug, '/students', {
+      const created = await tenantApiFetch<{ student: { id: string } }>(schoolSlug, '/students', {
         method: 'POST',
         body: JSON.stringify({
           name: formName,
@@ -118,15 +230,33 @@ function StudentsContent() {
           roll: formRoll,
           phone: formPhone,
           guardianName: formGuardian,
+          motherName: formMotherName,
+          dateOfBirth: formDob || null,
           guardianPhone: formPhone,
           gender: formGender,
+          department: formDepartment,
+          address: formAddress,
         }),
       });
+      if (formPhotoFile && created?.student?.id) {
+        const fd = new FormData();
+        fd.append('file', formPhotoFile);
+        await tenantApiFetch(schoolSlug, `/students/${created.student.id}/photo`, {
+          method: 'POST',
+          body: fd,
+        }).catch(() => {});
+      }
       setModalOpen(false);
       setFormName('');
       setFormRoll('');
       setFormPhone('');
       setFormGuardian('');
+      setFormMotherName('');
+      setFormDob('');
+      setFormDepartment('General');
+      setFormAddress('');
+      setFormPhotoFile(null);
+      setFormPhotoPreview('');
       loadStudents();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create student');
@@ -137,6 +267,11 @@ function StudentsContent() {
 
   return (
     <div className="space-y-5">
+      {toast && (
+        <div className="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-2xs">
+          {toast}
+        </div>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
@@ -146,13 +281,27 @@ function StudentsContent() {
             {students.length} enrolled student(s)
           </p>
         </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-slate-800"
-        >
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={openAssignRollsModal}
+            disabled={classes.length === 0}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            <ListOrdered className="h-4 w-4 text-blue-700" />
+            <span>Assign Rolls</span>
+          </button>
+          <button
+            onClick={() => {
+              setModalOpen(true);
+              if (formClassId) fetchSuggestedRoll(formClassId, formSectionId);
+            }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-slate-800"
+          >
           <UserPlus className="h-4 w-4" />
           <span>Add Student</span>
         </button>
+        </div>
       </div>
 
       {error && !modalOpen && (
@@ -163,7 +312,7 @@ function StudentsContent() {
 
       {/* Filters */}
       <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative">
             <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -205,6 +354,18 @@ function StudentsContent() {
                 {sec.name}
               </option>
             ))}
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700 focus:bg-white"
+          >
+            <option value="active">Status: Active</option>
+            <option value="all">Status: All</option>
+            <option value="inactive">Status: Inactive</option>
+            <option value="graduated">Status: Graduated</option>
+            <option value="transferred">Status: Transferred</option>
           </select>
         </div>
       </div>
@@ -427,7 +588,35 @@ function StudentsContent() {
                 </Link>
               </div>
             ) : (
-              <form onSubmit={handleCreateStudent} className="space-y-3.5">
+              <form onSubmit={handleCreateStudent} className="max-h-[75vh] space-y-3.5 overflow-y-auto pr-1">
+                <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  {formPhotoPreview ? (
+                    <img
+                      src={formPhotoPreview}
+                      alt="Preview"
+                      className="h-16 w-14 shrink-0 rounded-lg border border-slate-200 object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-16 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-slate-400">
+                      <Camera className="h-5 w-5" />
+                    </div>
+                  )}
+                  <div className="flex-1">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Student Photo (Optional)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] ?? null;
+                        setFormPhotoFile(file);
+                        setFormPhotoPreview(file ? URL.createObjectURL(file) : '');
+                      }}
+                      className="text-xs text-slate-600"
+                    />
+                  </div>
+                </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Full Name *
@@ -448,9 +637,12 @@ function StudentsContent() {
                     <select
                       value={formClassId}
                       onChange={(e) => {
-                        setFormClassId(e.target.value);
-                        const cl = classes.find((c) => String(c.id) === e.target.value);
-                        setFormSectionId(cl?.sections[0] ? String(cl.sections[0].id) : '');
+                        const cId = e.target.value;
+                        setFormClassId(cId);
+                        const cl = classes.find((c) => String(c.id) === cId);
+                        const sId = cl?.sections[0] ? String(cl.sections[0].id) : '';
+                        setFormSectionId(sId);
+                        fetchSuggestedRoll(cId, sId);
                       }}
                       className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-700"
                     >
@@ -467,7 +659,10 @@ function StudentsContent() {
                     </label>
                     <select
                       value={formSectionId}
-                      onChange={(e) => setFormSectionId(e.target.value)}
+                      onChange={(e) => {
+                        setFormSectionId(e.target.value);
+                        fetchSuggestedRoll(formClassId, e.target.value);
+                      }}
                       className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-700"
                     >
                       {(formClassObj?.sections ?? []).map((s) => (
@@ -478,7 +673,7 @@ function StudentsContent() {
                     </select>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Class Roll
@@ -486,8 +681,8 @@ function StudentsContent() {
                     <input
                       value={formRoll}
                       onChange={(e) => setFormRoll(e.target.value)}
-                      placeholder="Roll number"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700"
+                      placeholder="Auto"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-mono-num text-sm font-bold outline-none focus:border-blue-700"
                     />
                   </div>
                   <div>
@@ -501,21 +696,46 @@ function StudentsContent() {
                     >
                       <option value="Male">Male</option>
                       <option value="Female">Female</option>
+                      <option value="Other">Other</option>
                     </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Date of Birth
+                    </label>
+                    <input
+                      type="date"
+                      value={formDob}
+                      onChange={(e) => setFormDob(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-2.5 py-2.5 text-xs outline-none focus:border-blue-700"
+                    />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Guardian Name
+                      Father / Guardian Name
                     </label>
                     <input
                       value={formGuardian}
                       onChange={(e) => setFormGuardian(e.target.value)}
-                      placeholder="Parent / Guardian"
+                      placeholder="Father / Guardian"
                       className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700"
                     />
                   </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Mother&apos;s Name
+                    </label>
+                    <input
+                      value={formMotherName}
+                      onChange={(e) => setFormMotherName(e.target.value)}
+                      placeholder="Mother's name"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Phone Number
@@ -527,6 +747,28 @@ function StudentsContent() {
                       className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700"
                     />
                   </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Department / Group
+                    </label>
+                    <input
+                      value={formDepartment}
+                      onChange={(e) => setFormDepartment(e.target.value)}
+                      placeholder="General / Science / Commerce"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Address
+                  </label>
+                  <input
+                    value={formAddress}
+                    onChange={(e) => setFormAddress(e.target.value)}
+                    placeholder="Home address (optional)"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-700"
+                  />
                 </div>
                 {error && (
                   <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
@@ -551,6 +793,152 @@ function StudentsContent() {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+      {/* Bulk Roll Assignment Modal */}
+      {rollModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+          <div className="animate-scale-in flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ListOrdered className="h-5 w-5 text-blue-700" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Assign Class Roll Numbers</h2>
+                  <p className="text-xs text-slate-500">
+                    Assign or auto-number rolls sequentially for a class or section
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setRollModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={rollClassId}
+                  onChange={(e) => {
+                    const cId = e.target.value;
+                    setRollClassId(cId);
+                    setRollSectionId('all');
+                    loadRollRoster(cId, 'all');
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800"
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={rollSectionId}
+                  onChange={(e) => {
+                    setRollSectionId(e.target.value);
+                    loadRollRoster(rollClassId, e.target.value);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+                >
+                  <option value="all">All Sections</option>
+                  {(rollClassObj?.sections ?? []).map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      Section {sec.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => autoNumberRolls(false)}
+                  disabled={rollEntries.length === 0}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+                >
+                  Auto 1..N (Current Order)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => autoNumberRolls(true)}
+                  disabled={rollEntries.length === 0}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  Auto 1..N (A–Z Name)
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveRolls} className="flex min-h-0 flex-1 flex-col">
+              <div className="flex-1 overflow-y-auto rounded-xl border border-slate-200">
+                {loadingRolls ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    Loading class roster...
+                  </div>
+                ) : rollEntries.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    No active students in this class/section.
+                  </div>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Student ID</th>
+                        <th className="px-4 py-2.5">Name</th>
+                        <th className="px-4 py-2.5">Section</th>
+                        <th className="px-4 py-2.5">Assigned Roll</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {rollEntries.map((r) => (
+                        <tr key={r.studentId}>
+                          <td className="px-4 py-2 font-mono-num font-bold text-blue-700">
+                            {r.studentCode}
+                          </td>
+                          <td className="px-4 py-2 font-semibold text-slate-900">{r.name}</td>
+                          <td className="px-4 py-2 text-slate-500">{r.sectionName ?? 'Main'}</td>
+                          <td className="px-4 py-2">
+                            <input
+                              value={r.roll}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setRollEntries((prev) =>
+                                  prev.map((x) =>
+                                    x.studentId === r.studentId ? { ...x, roll: val } : x
+                                  )
+                                );
+                              }}
+                              placeholder="Roll"
+                              className="w-24 rounded-lg border border-slate-200 px-2.5 py-1 font-mono-num text-sm font-bold outline-none focus:border-blue-700"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRollModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingRolls || rollEntries.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{savingRolls ? 'Saving...' : 'Save All Rolls'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

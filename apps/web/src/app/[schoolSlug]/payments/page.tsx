@@ -9,7 +9,7 @@ import {
   type PrintableReceipt,
   type PrintableSchool,
 } from '@/components/tenant/PrintableDocuments';
-import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
+import { tenantApiFetch, formatBDT, formatDateShort } from '@/lib/tenant/api';
 
 interface StudentOption {
   id: string;
@@ -21,6 +21,23 @@ interface StudentOption {
   totalDue: string;
 }
 
+interface StudentLedgerSummary {
+  invoices: {
+    id: string;
+    title: string;
+    amount: string;
+    paidAmount: string;
+    status: string;
+  }[];
+  payments: {
+    id: string;
+    receiptNo: string;
+    amount: string;
+    method: string;
+    paidAt: string;
+  }[];
+}
+
 function PaymentsContent() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
   const searchParams = useSearchParams();
@@ -29,6 +46,7 @@ function PaymentsContent() {
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [filter, setFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string>(initialStudentId ?? '');
+  const [studentLedger, setStudentLedger] = useState<StudentLedgerSummary | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<'cash' | 'bkash' | 'nagad' | 'bank'>('cash');
   const [notes, setNotes] = useState('');
@@ -59,6 +77,16 @@ function PaymentsContent() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load students.'));
   }, [schoolSlug, initialStudentId]);
+
+  useEffect(() => {
+    if (!schoolSlug || !selectedId) {
+      setStudentLedger(null);
+      return;
+    }
+    tenantApiFetch<StudentLedgerSummary>(schoolSlug, `/students/${selectedId}`)
+      .then((res) => setStudentLedger({ invoices: res.invoices, payments: res.payments }))
+      .catch(() => setStudentLedger(null));
+  }, [schoolSlug, selectedId]);
 
   const filteredStudents = students.filter((s) => {
     if (!filter.trim()) return true;
@@ -295,12 +323,75 @@ function PaymentsContent() {
         </form>
 
         <div className="lg:col-span-5">
-          <div className="flex h-full flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/70 p-8 text-center">
-            <CreditCard className="mb-2 h-8 w-8 text-slate-300" />
-            <div className="text-sm font-bold text-slate-600">Official Receipt Preview</div>
-            <p className="mt-1 text-xs text-slate-400">
-              Submit a payment on the left to open the full-A4 QR-verified receipt.
-            </p>
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-bold text-slate-900">Student Fee Breakdown</div>
+              <CreditCard className="h-4 w-4 text-emerald-700" />
+            </div>
+
+            {!activeStudent ? (
+              <p className="py-8 text-center text-xs text-slate-400">
+                Select a student on the left to inspect pending invoices and recent receipts.
+              </p>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Open Invoices
+                  </div>
+                  {(studentLedger?.invoices ?? []).filter((i) => i.status !== 'paid').length === 0 ? (
+                    <div className="rounded-xl bg-slate-50 px-3 py-3 text-xs text-slate-500">
+                      No unpaid invoices. Payments recorded will be logged as advance/general receipts.
+                    </div>
+                  ) : (
+                    (studentLedger?.invoices ?? [])
+                      .filter((i) => i.status !== 'paid')
+                      .map((inv) => {
+                        const due = Math.max(0, Number(inv.amount) - Number(inv.paidAmount));
+                        return (
+                          <div
+                            key={inv.id}
+                            className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                          >
+                            <span className="font-semibold text-slate-800">{inv.title}</span>
+                            <span className="font-mono-num font-bold text-rose-700">
+                              {formatBDT(due)}
+                            </span>
+                          </div>
+                        );
+                      })
+                  )}
+                </div>
+
+                {(studentLedger?.payments ?? []).length > 0 && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Recent Receipts
+                    </div>
+                    {studentLedger!.payments.slice(0, 4).map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-mono-num font-bold text-slate-800">{p.receiptNo}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {formatDateShort(p.paidAt)} • {p.method.toUpperCase()}
+                          </div>
+                        </div>
+                        <span className="font-mono-num font-bold text-emerald-700">
+                          {formatBDT(p.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <p className="border-t border-slate-100 pt-3 text-[11px] text-slate-400">
+                  Submitting the form generates an official full-A4 QR-verified receipt ready to print.
+                </p>
+              </>
+            )}
           </div>
         </div>
       </div>

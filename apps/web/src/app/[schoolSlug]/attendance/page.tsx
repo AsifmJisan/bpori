@@ -3,9 +3,10 @@
 import { useParams } from 'next/navigation';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { CalendarCheck, CheckCircle2, Save } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
-import { tenantApiFetch, tenantHref } from '@/lib/tenant/api';
+import { getLocalTodayIso, tenantApiFetch, tenantHref } from '@/lib/tenant/api';
 
 interface ClassItem {
   id: string;
@@ -19,7 +20,7 @@ interface AttendanceStudent {
   name: string;
   roll: string;
   sectionName: string | null;
-  attendanceStatus: 'present' | 'absent' | 'late' | 'unmarked';
+  attendanceStatus: 'present' | 'absent' | 'late' | 'leave' | 'unmarked';
 }
 
 export default function AttendancePage() {
@@ -27,7 +28,7 @@ export default function AttendancePage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classId, setClassId] = useState('');
   const [sectionId, setSectionId] = useState('all');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(getLocalTodayIso);
   const [records, setRecords] = useState<AttendanceStudent[]>([]);
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
@@ -65,7 +66,7 @@ export default function AttendancePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolSlug]);
 
-  function setStatus(studentId: string, status: 'present' | 'absent' | 'late') {
+  function setStatus(studentId: string, status: 'present' | 'absent' | 'late' | 'leave') {
     setRecords((prev) =>
       prev.map((r) => (r.id === studentId ? { ...r, attendanceStatus: status } : r))
     );
@@ -80,18 +81,28 @@ export default function AttendancePage() {
     setSavedToast(false);
     setError('');
     try {
+      const normalized = records.map((r) => ({
+        studentId: r.id,
+        status: (r.attendanceStatus === 'unmarked' ? 'present' : r.attendanceStatus) as
+          | 'present'
+          | 'absent'
+          | 'late'
+          | 'leave',
+      }));
       await tenantApiFetch(schoolSlug, '/academics/attendance/bulk', {
         method: 'POST',
         body: JSON.stringify({
           classId: classId,
           sectionId: sectionId !== 'all' ? sectionId : null,
           date,
-          entries: records.map((r) => ({
-            studentId: r.id,
-            status: r.attendanceStatus === 'unmarked' ? 'present' : r.attendanceStatus,
-          })),
+          entries: normalized,
         }),
       });
+      setRecords((prev) =>
+        prev.map((r) =>
+          r.attendanceStatus === 'unmarked' ? { ...r, attendanceStatus: 'present' } : r
+        )
+      );
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 3000);
     } catch (err) {
@@ -105,6 +116,7 @@ export default function AttendancePage() {
   const presentCount = records.filter((r) => r.attendanceStatus === 'present').length;
   const absentCount = records.filter((r) => r.attendanceStatus === 'absent').length;
   const lateCount = records.filter((r) => r.attendanceStatus === 'late').length;
+  const leaveCount = records.filter((r) => r.attendanceStatus === 'leave').length;
 
   return (
     <AppShell>
@@ -200,11 +212,23 @@ export default function AttendancePage() {
             <span className="text-emerald-700">P: {presentCount}</span>
             <span className="text-amber-700">L: {lateCount}</span>
             <span className="text-rose-700">A: {absentCount}</span>
+            <span className="text-blue-700">Lv: {leaveCount}</span>
           </div>
         </div>
 
         <div className="space-y-2.5">
-          {records.length === 0 ? (
+          {classes.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+              <CalendarCheck className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+              <p className="font-semibold text-slate-700">No classes configured yet</p>
+              <Link
+                href={tenantHref(schoolSlug, '/settings')}
+                className="mt-3 inline-block rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white"
+              >
+                Go to Academic Settings
+              </Link>
+            </div>
+          ) : records.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">
               <CalendarCheck className="mx-auto mb-2 h-8 w-8 text-slate-300" />
               No students enrolled in this class/section yet.
@@ -222,12 +246,13 @@ export default function AttendancePage() {
                     {r.roll || '—'} • {r.sectionName ?? 'Main'}
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 sm:w-64">
+                <div className="grid grid-cols-4 gap-2 sm:w-80">
                   {(
                     [
                       { id: 'present', label: 'Present', active: 'bg-emerald-700 text-white' },
                       { id: 'late', label: 'Late', active: 'bg-amber-600 text-white' },
                       { id: 'absent', label: 'Absent', active: 'bg-rose-700 text-white' },
+                      { id: 'leave', label: 'Leave', active: 'bg-blue-700 text-white' },
                     ] as const
                   ).map((btn) => (
                     <button

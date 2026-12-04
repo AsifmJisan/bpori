@@ -23,6 +23,7 @@ import { tenantApiFetch, tenantHref } from '@/lib/tenant/api';
 interface LandingData {
   settings: {
     schoolName: string;
+    shortName?: string;
     tagline: string;
     address: string;
     phone: string;
@@ -102,7 +103,11 @@ export default function PublicSchoolPage() {
       <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <div className="flex items-center gap-3 min-w-0">
-            <SchoolCrest className="h-9 w-9 shrink-0" />
+            <SchoolCrest
+              className="h-9 w-9 shrink-0"
+              shortCode={s?.shortName}
+              year={s?.establishedYear}
+            />
             <div className="min-w-0 leading-tight">
               <div className="truncate text-sm font-extrabold text-slate-900 sm:text-base">
                 {s?.schoolName || 'Educational Institution'}
@@ -204,6 +209,14 @@ export default function PublicSchoolPage() {
         </div>
       </section>
 
+      {error && !data && (
+        <div className="mx-auto mt-6 max-w-6xl px-4">
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        </div>
+      )}
+
       {/* Notices + Principal + Online Admission */}
       <section className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 py-14 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
@@ -274,6 +287,10 @@ export default function PublicSchoolPage() {
                 >
                   Submit another inquiry
                 </button>
+              </div>
+            ) : s && !s.admissionOpen ? (
+              <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-5 text-center text-xs font-medium text-amber-900">
+                Online admissions are currently closed for this session. Please check back later or contact the school office directly.
               </div>
             ) : (data?.classes ?? []).length === 0 ? (
               <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-500">

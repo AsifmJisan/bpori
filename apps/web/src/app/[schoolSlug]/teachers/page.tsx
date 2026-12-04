@@ -2,7 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import React, { useCallback, useEffect, useState } from 'react';
-import { GraduationCap, Phone, Mail, Plus, UserPlus, X } from 'lucide-react';
+import { GraduationCap, Phone, Mail, Plus, UserPlus, X, Pencil, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { useTenant } from '@/lib/tenant/context';
 import { tenantApiFetch, formatBDT } from '@/lib/tenant/api';
@@ -32,11 +32,13 @@ interface PortalMember {
 
 export default function TeachersPage() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
-  const { school } = useTenant();
+  const { school, user } = useTenant();
   const institutionId = school?.id ?? '';
+  const canManageAccess = Boolean(user?.isSuperAdmin || user?.role === 'institution_admin');
   const [teachers, setTeachers] = useState<TeacherItem[]>([]);
   const [members, setMembers] = useState<PortalMember[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingTeacherId, setEditingTeacherId] = useState<string | null>(null);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [pageError, setPageError] = useState('');
 
@@ -44,8 +46,10 @@ export default function TeachersPage() {
   const [designation, setDesignation] = useState('Assistant Teacher');
   const [subject, setSubject] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [qualification, setQualification] = useState('');
   const [salary, setSalary] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Portal User Assignment (Head Teacher assigns/re-assigns teacher by email)
   const [assignEmail, setAssignEmail] = useState('');
@@ -60,7 +64,7 @@ export default function TeachersPage() {
       const supabase = getSupabaseClient();
       const [res, memResult] = await Promise.all([
         tenantApiFetch<{ teachers: TeacherItem[] }>(schoolSlug, '/academics/teachers'),
-        institutionId
+        institutionId && canManageAccess
           ? supabase.rpc('list_institution_members', { p_institution_id: institutionId })
           : Promise.resolve({ data: null, error: null }),
       ]);
@@ -68,40 +72,91 @@ export default function TeachersPage() {
       if (memResult.error) throw new Error(memResult.error.message);
       if (Array.isArray(memResult.data)) {
         setMembers(memResult.data as PortalMember[]);
+      } else {
+        setMembers([]);
       }
     } catch (err) {
       setPageError(err instanceof Error ? err.message : 'Unable to load teachers.');
     }
-  }, [schoolSlug, institutionId]);
+  }, [schoolSlug, institutionId, canManageAccess]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  async function handleAdd(e: React.FormEvent) {
+  function openAddModal() {
+    setEditingTeacherId(null);
+    setName('');
+    setDesignation('Assistant Teacher');
+    setSubject('');
+    setPhone('');
+    setEmail('');
+    setQualification('');
+    setSalary('');
+    setModalOpen(true);
+  }
+
+  function openEditModal(t: TeacherItem) {
+    setEditingTeacherId(t.id);
+    setName(t.name);
+    setDesignation(t.designation);
+    setSubject(t.subject);
+    setPhone(t.phone);
+    setEmail(t.email || '');
+    setQualification(t.qualification || '');
+    setSalary(t.salary || '');
+    setModalOpen(true);
+  }
+
+  async function handleSaveTeacher(e: React.FormEvent) {
     e.preventDefault();
+    setSaving(true);
     setPageError('');
     try {
-      await tenantApiFetch(schoolSlug, '/academics/teachers', {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          designation,
-          subject,
-          phone,
-          qualification,
-          salary: Number(salary) || 0,
-        }),
-      });
+      const payload = {
+        name,
+        designation,
+        subject,
+        phone,
+        email,
+        qualification,
+        salary: Number(salary) || 0,
+      };
+      if (editingTeacherId) {
+        await tenantApiFetch(schoolSlug, `/academics/teachers/${editingTeacherId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await tenantApiFetch(schoolSlug, '/academics/teachers', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
       setModalOpen(false);
+      setEditingTeacherId(null);
       setName('');
       setSubject('');
       setPhone('');
+      setEmail('');
       setQualification('');
       setSalary('');
       loadAll();
     } catch (err) {
-      setPageError(err instanceof Error ? err.message : 'Failed to add teacher.');
+      setPageError(err instanceof Error ? err.message : 'Failed to save teacher.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteTeacher(id: string, teacherName: string) {
+    if (!window.confirm(`Remove teacher "${teacherName}"?`)) return;
+    setPageError('');
+    try {
+      await tenantApiFetch(schoolSlug, `/academics/teachers/${id}`, { method: 'DELETE' });
+      loadAll();
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Failed to remove teacher.');
     }
   }
 
@@ -174,18 +229,20 @@ export default function TeachersPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {canManageAccess && (
+              <button
+                onClick={() => {
+                  setAssignMsg('');
+                  setAssignModalOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Assign User as Teacher</span>
+              </button>
+            )}
             <button
-              onClick={() => {
-                setAssignMsg('');
-                setAssignModalOpen(true);
-              }}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>Assign User as Teacher</span>
-            </button>
-            <button
-              onClick={() => setModalOpen(true)}
+              onClick={openAddModal}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-slate-800"
             >
               <Plus className="h-4 w-4" />
@@ -273,9 +330,27 @@ export default function TeachersPage() {
                       <div className="text-xs font-semibold text-blue-700">{t.designation}</div>
                     </div>
                   </div>
-                  <span className="font-mono-num rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                    {t.employeeCode}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono-num rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                      {t.employeeCode}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(t)}
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      title="Edit teacher"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTeacher(t.id, t.name)}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                      title="Remove teacher"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="mt-4 space-y-1.5 text-xs text-slate-600">
@@ -361,12 +436,14 @@ export default function TeachersPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
             <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900">Add Teacher</h2>
+                <h2 className="text-base font-bold text-slate-900">
+                  {editingTeacherId ? 'Edit Teacher' : 'Add Teacher'}
+                </h2>
                 <button onClick={() => setModalOpen(false)} className="text-slate-400">
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <form onSubmit={handleAdd} className="space-y-3">
+              <form onSubmit={handleSaveTeacher} className="space-y-3">
                 <input
                   required
                   value={name}
@@ -406,17 +483,27 @@ export default function TeachersPage() {
                     className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
                   />
                 </div>
-                <input
-                  value={qualification}
-                  onChange={(e) => setQualification(e.target.value)}
-                  placeholder="Qualification"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email (optional)"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                  <input
+                    value={qualification}
+                    onChange={(e) => setQualification(e.target.value)}
+                    placeholder="Qualification"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                  disabled={saving}
+                  className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
                 >
-                  Save Teacher
+                  {saving ? 'Saving...' : editingTeacherId ? 'Save Changes' : 'Save Teacher'}
                 </button>
               </form>
             </div>

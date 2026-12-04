@@ -113,13 +113,23 @@ function AdmitCardsContent() {
     Promise.all([
       tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes'),
       tenantApiFetch<{ exams: ExamItem[] }>(schoolSlug, '/academics/exams'),
+      preselectedStudentId
+        ? tenantApiFetch<{ student: { id: string; classId: string; sectionId: string | null } }>(
+            schoolSlug,
+            `/students/${preselectedStudentId}`
+          ).catch(() => null)
+        : Promise.resolve(null),
     ])
-      .then(([clsRes, exRes]) => {
+      .then(([clsRes, exRes, preRes]) => {
         setClasses(clsRes.classes);
         setExams(exRes.exams);
 
-        const defaultCls = clsRes.classes[0];
-        const defaultSec = defaultCls?.sections[0];
+        const defaultCls = preRes?.student?.classId
+          ? clsRes.classes.find((c) => String(c.id) === String(preRes.student.classId)) ?? clsRes.classes[0]
+          : clsRes.classes[0];
+        const defaultSec = preRes?.student?.sectionId
+          ? defaultCls?.sections.find((s) => String(s.id) === String(preRes.student.sectionId))
+          : defaultCls?.sections[0];
         const defaultEx = exRes.exams[0];
 
         const cId = defaultCls ? String(defaultCls.id) : '';
@@ -130,7 +140,7 @@ function AdmitCardsContent() {
         setSectionId(sId);
         setExamId(eId);
 
-        if (cId && eId) {
+        if (cId) {
           runSearch({ clsId: cId, secId: sId, exId: eId, m: 'class' });
         }
       })
@@ -248,7 +258,13 @@ function AdmitCardsContent() {
           </h2>
         </div>
 
-        <div className="space-y-4 p-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            runSearch();
+          }}
+          className="space-y-4 p-5"
+        >
           <div>
             <div className="mb-2 text-xs font-bold text-slate-600">Search Method</div>
             <div className="flex flex-wrap gap-4">
@@ -295,11 +311,14 @@ function AdmitCardsContent() {
                     {classes.length === 0 ? (
                       <option value="">No classes configured</option>
                     ) : (
-                      classes.map((c) => (
-                        <option key={c.id} value={String(c.id)}>
-                          {c.name}
-                        </option>
-                      ))
+                      <>
+                        <option value="all">All Classes</option>
+                        {classes.map((c) => (
+                          <option key={c.id} value={String(c.id)}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </>
                     )}
                   </select>
                 </div>
@@ -360,7 +379,7 @@ function AdmitCardsContent() {
 
           <div className="flex flex-wrap gap-2.5 pt-1">
             <button
-              onClick={() => runSearch()}
+              type="submit"
               disabled={loading || (classes.length === 0 && method === 'class')}
               className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-slate-800 disabled:opacity-50"
             >
@@ -369,6 +388,7 @@ function AdmitCardsContent() {
             </button>
 
             <button
+              type="button"
               onClick={() => setPreviewMode(true)}
               disabled={selectedIds.length === 0 || !examId}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-emerald-800 disabled:opacity-50"
@@ -379,7 +399,7 @@ function AdmitCardsContent() {
               </span>
             </button>
           </div>
-        </div>
+        </form>
       </div>
 
       {/* Students Results Card */}

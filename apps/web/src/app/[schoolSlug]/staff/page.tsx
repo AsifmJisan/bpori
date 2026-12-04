@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Briefcase, Phone, Clock, Plus, X, Trash2 } from 'lucide-react';
+import { Briefcase, Phone, Clock, Plus, X, Trash2, Pencil } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
 
@@ -22,12 +22,15 @@ export default function StaffPage() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
   const [staff, setStaff] = useState<StaffItem[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
   const [department, setDepartment] = useState('Administration');
   const [phone, setPhone] = useState('');
   const [salary, setSalary] = useState('');
+  const [shift, setShift] = useState('Morning (8AM - 4PM)');
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const loadAll = useCallback(async () => {
@@ -45,28 +48,63 @@ export default function StaffPage() {
     loadAll();
   }, [loadAll]);
 
-  async function handleAdd(e: React.FormEvent) {
+  function openAddModal() {
+    setEditingId(null);
+    setName('');
+    setRole('');
+    setDepartment('Administration');
+    setPhone('');
+    setSalary('');
+    setShift('Morning (8AM - 4PM)');
+    setModalOpen(true);
+  }
+
+  function openEditModal(s: StaffItem) {
+    setEditingId(s.id);
+    setName(s.name);
+    setRole(s.role);
+    setDepartment(s.department || 'Administration');
+    setPhone(s.phone);
+    setSalary(s.salary || '');
+    setShift(s.shift || 'Morning (8AM - 4PM)');
+    setModalOpen(true);
+  }
+
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    setSaving(true);
     setError('');
     try {
-      await tenantApiFetch(schoolSlug, '/academics/staff', {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          role,
-          department,
-          phone,
-          salary: Number(salary) || 0,
-        }),
-      });
+      const payload = {
+        name,
+        role,
+        department,
+        phone,
+        salary: Number(salary) || 0,
+        shift,
+      };
+      if (editingId) {
+        await tenantApiFetch(schoolSlug, `/academics/staff/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await tenantApiFetch(schoolSlug, '/academics/staff', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
       setModalOpen(false);
+      setEditingId(null);
       setName('');
       setRole('');
       setPhone('');
       setSalary('');
       loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add staff member.');
+      setError(err instanceof Error ? err.message : 'Failed to save staff member.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -99,7 +137,7 @@ export default function StaffPage() {
             </p>
           </div>
           <button
-            onClick={() => setModalOpen(true)}
+            onClick={openAddModal}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-slate-800"
           >
             <Plus className="h-4 w-4" />
@@ -133,6 +171,14 @@ export default function StaffPage() {
                     <span className="font-mono-num rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                       {s.employeeCode}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(s)}
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      title="Edit staff"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleDelete(s.id, s.name)}
@@ -169,12 +215,14 @@ export default function StaffPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
             <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-base font-bold text-slate-900">Add Staff Member</h2>
+                <h2 className="text-base font-bold text-slate-900">
+                  {editingId ? 'Edit Staff Member' : 'Add Staff Member'}
+                </h2>
                 <button onClick={() => setModalOpen(false)} className="text-slate-400">
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <form onSubmit={handleAdd} className="space-y-3">
+              <form onSubmit={handleSave} className="space-y-3">
                 <input
                   required
                   value={name}
@@ -204,18 +252,27 @@ export default function StaffPage() {
                     className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
                   />
                 </div>
-                <input
-                  type="number"
-                  value={salary}
-                  onChange={(e) => setSalary(e.target.value)}
-                  placeholder="Monthly Salary"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="number"
+                    value={salary}
+                    onChange={(e) => setSalary(e.target.value)}
+                    placeholder="Monthly Salary"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                  <input
+                    value={shift}
+                    onChange={(e) => setShift(e.target.value)}
+                    placeholder="Shift (e.g. Morning)"
+                    className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                  disabled={saving}
+                  className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
                 >
-                  Save Staff
+                  {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Save Staff'}
                 </button>
               </form>
             </div>
