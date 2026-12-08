@@ -118,6 +118,13 @@ function SettingsContent() {
   const [savedMsg, setSavedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [academicGroups, setAcademicGroups] = useState<string[]>([
+    'General',
+    'Science',
+    'Commerce',
+    'Humanities',
+  ]);
+  const [newGroupName, setNewGroupName] = useState('');
 
   // Classes & Sections state
   const [classModalOpen, setClassModalOpen] = useState(false);
@@ -200,7 +207,7 @@ function SettingsContent() {
     if (!schoolSlug) return;
     setErrorMsg('');
     try {
-      const [clsRes, subRes, yrRes, gradeRes, noticeRes] = await Promise.all([
+      const [clsRes, subRes, yrRes, gradeRes, noticeRes, grpRes] = await Promise.all([
         tenantApiFetch<{ classes: ClassItem[] }>(schoolSlug, '/academics/classes'),
         tenantApiFetch<{ subjects: SubjectItem[] }>(schoolSlug, '/academics/subjects'),
         tenantApiFetch<{ years: AcademicYearItem[] }>(schoolSlug, '/academics/years'),
@@ -209,6 +216,9 @@ function SettingsContent() {
           '/academics/grading'
         ),
         tenantApiFetch<{ notices: NoticeItem[] }>(schoolSlug, '/public/notices'),
+        tenantApiFetch<{ groups: string[] }>(schoolSlug, '/academics/groups').catch(() => ({
+          groups: ['General', 'Science', 'Commerce', 'Humanities'],
+        })),
       ]);
       setClasses(clsRes.classes);
       setSubjects(subRes.subjects);
@@ -216,6 +226,9 @@ function SettingsContent() {
       if (gradeRes.scale?.rules?.length) setGradingRules(gradeRes.scale.rules);
       if (gradeRes.marksheetConfig) setMarksheetConfig(gradeRes.marksheetConfig);
       setNotices(noticeRes.notices);
+      if (Array.isArray(grpRes.groups) && grpRes.groups.length > 0) {
+        setAcademicGroups(grpRes.groups);
+      }
 
       if (clsRes.classes.length > 0) {
         setSelectedSubjectClassId((prev) =>
@@ -667,6 +680,7 @@ function SettingsContent() {
           {/* Main Subsection Content */}
           <div className="min-w-0 flex-1 space-y-5">
             {activeSection === 'classes' && (
+              <>
               <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
                 <div className="mb-5 flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -792,6 +806,78 @@ function SettingsContent() {
                   </div>
                 )}
               </div>
+
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+                <div className="mb-4 flex flex-col gap-2 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Academic Groups / Streams ({academicGroups.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Configure streams like General, Science, Commerce, and Humanities for students &amp; merit lists
+                    </p>
+                  </div>
+                </div>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {academicGroups.map((g) => (
+                    <span
+                      key={g}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800"
+                    >
+                      <span>{g}</span>
+                      {academicGroups.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const next = academicGroups.filter((x) => x !== g);
+                            setAcademicGroups(next);
+                            await tenantApiFetch(schoolSlug, '/academics/groups', {
+                              method: 'PATCH',
+                              body: JSON.stringify({ groups: next }),
+                            }).catch(() => {});
+                            flashSaved('Academic groups updated.');
+                          }}
+                          className="text-slate-400 hover:text-rose-600"
+                          title="Remove group"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const trimmed = newGroupName.trim();
+                    if (!trimmed || academicGroups.includes(trimmed)) return;
+                    const next = [...academicGroups, trimmed];
+                    setAcademicGroups(next);
+                    setNewGroupName('');
+                    await tenantApiFetch(schoolSlug, '/academics/groups', {
+                      method: 'PATCH',
+                      body: JSON.stringify({ groups: next }),
+                    }).catch(() => {});
+                    flashSaved('Academic group added.');
+                  }}
+                  className="flex flex-wrap gap-2"
+                >
+                  <input
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    placeholder="Add group (e.g., Vocational, Arts)"
+                    className="w-64 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-blue-700 focus:bg-white"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Group</span>
+                  </button>
+                </form>
+              </div>
+              </>
             )}
 
             {activeSection === 'subjects' && (

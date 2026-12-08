@@ -16,8 +16,10 @@ import {
   Sparkles,
   Save,
   BookOpen,
+  Printer,
 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
+import { useTenant } from '@/lib/tenant/context';
 import {
   computeGradeFromRules,
   DEFAULT_GRADING_RULES,
@@ -112,6 +114,7 @@ interface MarksSheetRow {
 
 export default function ExamsPage() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
+  const { school } = useTenant();
   const today = getLocalTodayIso();
 
   const [exams, setExams] = useState<ExamItem[]>([]);
@@ -1084,29 +1087,81 @@ export default function ExamsPage() {
                         </select>
                       </div>
 
-                      <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
-                        <button
-                          type="button"
-                          onClick={() => setResultView('tabulation')}
-                          className={`rounded-lg px-3 py-1.5 transition ${
-                            resultView === 'tabulation'
-                              ? 'bg-slate-900 text-white'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          Student Tabulation
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setResultView('entries')}
-                          className={`rounded-lg px-3 py-1.5 transition ${
-                            resultView === 'entries'
-                              ? 'bg-slate-900 text-white'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          Subject Entries ({filteredResults.length})
-                        </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {resultView === 'tabulation' && tabulationRows.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const win = window.open('', '_blank', 'width=960,height=720');
+                              if (!win) return;
+                              const rowsHtml = tabulationRows
+                                .map((row, idx) => {
+                                  const avgGpa = row.hasFail
+                                    ? 0
+                                    : row.gpaSum / Math.max(1, row.subjects.length);
+                                  return `<tr>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;">#${idx + 1}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;">${row.studentName}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;">${row.className}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;">${row.roll || '—'}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;">${row.totalObtained}/${row.totalFull}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;">${avgGpa.toFixed(2)}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;color:${row.hasFail ? '#be123c' : '#047857'};">${row.hasFail ? 'Failed' : 'Passed'}</td>
+                                  </tr>`;
+                                })
+                                .join('');
+                              win.document.write(`<!doctype html><html><head><title>Merit List — ${activeExam?.title ?? 'Exam'}</title></head>
+                                <body style="font-family:system-ui,sans-serif;padding:24px;color:#0f172a;">
+                                  <h1 style="margin:0;font-size:20px;">${school?.schoolName ?? 'Bpori Institution'}</h1>
+                                  <p style="margin:4px 0 16px;font-size:13px;color:#475569;">Official Merit List · ${activeExam?.title ?? ''} (${activeExam?.term ?? ''})</p>
+                                  <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                                    <thead>
+                                      <tr style="background:#f1f5f9;text-align:left;">
+                                        <th style="padding:8px;border:1px solid #cbd5e1;">Merit Rank</th>
+                                        <th style="padding:8px;border:1px solid #cbd5e1;">Student Name</th>
+                                        <th style="padding:8px;border:1px solid #cbd5e1;">Class</th>
+                                        <th style="padding:8px;border:1px solid #cbd5e1;">Roll</th>
+                                        <th style="padding:8px;border:1px solid #cbd5e1;">Total Marks</th>
+                                        <th style="padding:8px;border:1px solid #cbd5e1;">GPA</th>
+                                        <th style="padding:8px;border:1px solid #cbd5e1;">Result</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>${rowsHtml}</tbody>
+                                  </table>
+                                  <script>window.onload=function(){window.print();}</script>
+                                </body></html>`);
+                              win.document.close();
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            <span>Print Merit List</span>
+                          </button>
+                        )}
+                        <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
+                          <button
+                            type="button"
+                            onClick={() => setResultView('tabulation')}
+                            className={`rounded-lg px-3 py-1.5 transition ${
+                              resultView === 'tabulation'
+                                ? 'bg-slate-900 text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            Merit List &amp; Tabulation
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setResultView('entries')}
+                            className={`rounded-lg px-3 py-1.5 transition ${
+                              resultView === 'entries'
+                                ? 'bg-slate-900 text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            Subject Entries ({filteredResults.length})
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -1135,6 +1190,7 @@ export default function ExamsPage() {
                               <th className="px-4 py-3">Total</th>
                               <th className="px-4 py-3">Avg GPA</th>
                               <th className="px-4 py-3">Status</th>
+                              <th className="px-4 py-3 text-right">Marksheet</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -1200,6 +1256,15 @@ export default function ExamsPage() {
                                     >
                                       {row.hasFail ? 'Failed' : 'Passed'}
                                     </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-right">
+                                    <Link
+                                      href={tenantHref(schoolSlug, `/students/${row.studentId}`)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                                    >
+                                      <FileText className="h-3 w-3" />
+                                      <span>Report Card</span>
+                                    </Link>
                                   </td>
                                 </tr>
                               );

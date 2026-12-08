@@ -42,7 +42,21 @@ import {
 } from '@/lib/supabase/client';
 import { formatBDT, formatDateShort } from '@/lib/tenant/api';
 
-type AdminSection = 'overview' | 'schools' | 'users' | 'billing' | 'audit' | 'security';
+type AdminSection = 'overview' | 'schools' | 'users' | 'students' | 'billing' | 'audit' | 'security';
+
+interface SuperStudentRow {
+  id: string;
+  institution_id: string;
+  student_code: string;
+  full_name: string;
+  roll_number: string | null;
+  academic_group: string | null;
+  phone: string | null;
+  guardian_phone: string | null;
+  status: string;
+  classes?: { name: string } | { name: string }[] | null;
+  institutions?: { name: string; slug: string } | { name: string; slug: string }[] | null;
+}
 
 interface InstitutionRow {
   id: string;
@@ -166,7 +180,11 @@ const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = 
   },
   users: {
     title: 'Users & Approvals',
-    subtitle: 'Approve new accounts, manage access status, and clean up test users',
+    subtitle: 'Approve users to create schools, manage access status, and clean up test accounts',
+  },
+  students: {
+    title: 'All Students',
+    subtitle: 'Search, inspect, and manage student records across every institution on Bpori',
   },
   billing: {
     title: 'Plans & Billing',
@@ -199,6 +217,9 @@ export default function SuperAdminPage() {
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
+  const [allStudents, setAllStudents] = useState<SuperStudentRow[]>([]);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [studentInstFilter, setStudentInstFilter] = useState('all');
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [teamTarget, setTeamTarget] = useState<InstitutionRow | null>(null);
   const [teamMembers, setTeamMembers] = useState<MemberRow[]>([]);
@@ -305,7 +326,11 @@ export default function SuperAdminPage() {
         .from('profiles')
         .select('*')
         .order('created_at', { ascending: false }),
-      supabase.from('students').select('institution_id'),
+      supabase
+        .from('students')
+        .select('id, institution_id, student_code, full_name, roll_number, academic_group, phone, guardian_phone, status, classes(name), institutions(name, slug)')
+        .order('created_at', { ascending: false })
+        .limit(250),
       supabase.from('teachers').select('*', { count: 'exact', head: true }),
       supabase.from('staff').select('*', { count: 'exact', head: true }),
       supabase
@@ -354,6 +379,7 @@ export default function SuperAdminPage() {
     setPlans((planRows ?? []) as PlanRow[]);
     setPayments(loadedPayments);
     setProfiles(loadedProfiles);
+    setAllStudents((studentRows ?? []) as SuperStudentRow[]);
     setAuditLogs((logRows ?? []) as AuditLogRow[]);
 
     setStats({
@@ -827,7 +853,13 @@ export default function SuperAdminPage() {
       setBanner({ text: error.message, type: 'err' });
       return;
     }
-    setBanner({ text: `Account status set to ${nextStatus}.`, type: 'ok' });
+    setBanner({
+      text:
+        nextStatus === 'approved'
+          ? 'User approved to create schools.'
+          : `Account status set to ${nextStatus}.`,
+      type: 'ok',
+    });
     await loadData();
   }
 
@@ -947,6 +979,11 @@ export default function SuperAdminPage() {
           label: 'Users & Approvals',
           icon: Users,
           badge: stats.pendingUsers || undefined,
+        },
+        {
+          id: 'students',
+          label: 'Students',
+          icon: GraduationCap,
         },
       ],
     },
@@ -1322,7 +1359,7 @@ export default function SuperAdminPage() {
                           <div className="text-xs font-extrabold text-amber-900">
                             {stats.pendingUsers} Account Approval(s)
                           </div>
-                          <div className="text-[11px] text-amber-700">Review &amp; approve signups</div>
+                          <div className="text-[11px] text-amber-700">Approve school creation</div>
                         </div>
                       </div>
                       <ArrowUpRight className="h-4 w-4 text-amber-700" />
@@ -1702,7 +1739,7 @@ export default function SuperAdminPage() {
                     <tr>
                       <th className="py-2.5 pr-4">User</th>
                       <th className="py-2.5 pr-4">Email</th>
-                      <th className="py-2.5 pr-4">Approval Status</th>
+                      <th className="py-2.5 pr-4">School Creation Approval</th>
                       <th className="py-2.5 pr-4">Joined</th>
                       <th className="py-2.5 text-right">Actions</th>
                     </tr>
@@ -1772,6 +1809,130 @@ export default function SuperAdminPage() {
                         </td>
                       </tr>
                     )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* ALL STUDENTS SECTION */}
+          {activeSection === 'students' && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Search student by name, code, roll, or phone..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs outline-none focus:border-blue-600 focus:bg-white"
+                  />
+                </div>
+                <select
+                  value={studentInstFilter}
+                  onChange={(e) => setStudentInstFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+                >
+                  <option value="all">All Institutions ({institutions.length})</option>
+                  {institutions.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-100 text-[11px] font-bold uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2.5 pr-4">Student</th>
+                      <th className="py-2.5 pr-4">Institution</th>
+                      <th className="py-2.5 pr-4">Class / Group</th>
+                      <th className="py-2.5 pr-4">Phone</th>
+                      <th className="py-2.5 pr-4">Status</th>
+                      <th className="py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {allStudents
+                      .filter((st) => {
+                        if (studentInstFilter !== 'all' && st.institution_id !== studentInstFilter) return false;
+                        if (!studentSearch.trim()) return true;
+                        const q = studentSearch.toLowerCase();
+                        return (
+                          st.full_name.toLowerCase().includes(q) ||
+                          st.student_code.toLowerCase().includes(q) ||
+                          (st.roll_number ?? '').toLowerCase().includes(q) ||
+                          (st.phone ?? '').includes(q) ||
+                          (st.guardian_phone ?? '').includes(q)
+                        );
+                      })
+                      .map((st) => {
+                        const instObj = Array.isArray(st.institutions) ? st.institutions[0] : st.institutions;
+                        const clsObj = Array.isArray(st.classes) ? st.classes[0] : st.classes;
+                        return (
+                          <tr key={st.id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 pr-4">
+                              <div className="font-bold text-slate-900">{st.full_name}</div>
+                              <div className="font-mono text-[11px] text-slate-500">
+                                {st.student_code} · Roll {st.roll_number || '—'}
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-4 font-semibold text-slate-700">
+                              {instObj?.name ?? '—'}
+                            </td>
+                            <td className="py-2.5 pr-4 text-slate-600">
+                              {clsObj?.name ?? '—'} · {st.academic_group || 'General'}
+                            </td>
+                            <td className="py-2.5 pr-4 font-mono text-[11px] text-slate-600">
+                              {st.guardian_phone || st.phone || '—'}
+                            </td>
+                            <td className="py-2.5 pr-4">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${
+                                  st.status === 'active'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {st.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 text-right">
+                              <div className="inline-flex gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const next = st.status === 'active' ? 'inactive' : 'active';
+                                    const { error: upErr } = await getSupabaseClient()
+                                      .from('students')
+                                      .update({ status: next })
+                                      .eq('id', st.id);
+                                    if (upErr) {
+                                      setBanner({ text: upErr.message, type: 'err' });
+                                      return;
+                                    }
+                                    setBanner({ text: `Student marked ${next}.`, type: 'ok' });
+                                    loadData();
+                                  }}
+                                  className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                  {st.status === 'active' ? 'Deactivate' : 'Activate'}
+                                </button>
+                                {instObj?.slug && (
+                                  <Link
+                                    href={`/${instObj.slug}/students/${st.id}`}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 font-semibold text-white hover:bg-slate-800"
+                                  >
+                                    <span>Profile</span>
+                                    <ExternalLink className="h-3 w-3" />
+                                  </Link>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>
@@ -1852,6 +2013,117 @@ export default function SuperAdminPage() {
                       </div>
                     </div>
                   ))}
+                </div>
+              </section>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+                <div className="mb-4">
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Institution Subscriptions ({institutions.length})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Activate, suspend, mark expired, or extend subscription expiry dates per institution
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-100 text-[11px] font-bold uppercase text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-4">Institution</th>
+                        <th className="py-2 pr-4">Plan</th>
+                        <th className="py-2 pr-4">Status</th>
+                        <th className="py-2 pr-4">Expires</th>
+                        <th className="py-2 text-right">Subscription Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {institutions.map((inst) => (
+                        <tr key={inst.id}>
+                          <td className="py-2.5 pr-4 font-bold text-slate-900">{inst.name}</td>
+                          <td className="py-2.5 pr-4">{inst.activeSub?.plan_name ?? 'No Plan'}</td>
+                          <td className="py-2.5 pr-4 capitalize font-semibold">
+                            {inst.activeSub?.status ?? 'none'}
+                          </td>
+                          <td className="py-2.5 pr-4 text-slate-500">
+                            {inst.activeSub?.expires_at ? formatDateShort(inst.activeSub.expires_at) : '—'}
+                          </td>
+                          <td className="py-2.5 text-right">
+                            <div className="inline-flex flex-wrap gap-1.5">
+                              {inst.activeSub ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const base = new Date(
+                                        Math.max(Date.now(), new Date(inst.activeSub!.expires_at).getTime())
+                                      );
+                                      base.setDate(base.getDate() + 30);
+                                      const { error: subErr } = await getSupabaseClient()
+                                        .from('subscriptions')
+                                        .update({ status: 'active', expires_at: base.toISOString() })
+                                        .eq('id', inst.activeSub!.id);
+                                      if (subErr) setBanner({ text: subErr.message, type: 'err' });
+                                      else {
+                                        setBanner({ text: `Extended ${inst.name} by 30 days.`, type: 'ok' });
+                                        loadData();
+                                      }
+                                    }}
+                                    className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                                  >
+                                    Activate / +30d
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const next =
+                                        inst.activeSub!.status === 'suspended' ? 'active' : 'suspended';
+                                      const { error: subErr } = await getSupabaseClient()
+                                        .from('subscriptions')
+                                        .update({ status: next })
+                                        .eq('id', inst.activeSub!.id);
+                                      if (subErr) setBanner({ text: subErr.message, type: 'err' });
+                                      else {
+                                        setBanner({ text: `${inst.name} subscription ${next}.`, type: 'ok' });
+                                        loadData();
+                                      }
+                                    }}
+                                    className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+                                  >
+                                    {inst.activeSub.status === 'suspended' ? 'Resume' : 'Suspend'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const { error: subErr } = await getSupabaseClient()
+                                        .from('subscriptions')
+                                        .update({ status: 'expired' })
+                                        .eq('id', inst.activeSub!.id);
+                                      if (subErr) setBanner({ text: subErr.message, type: 'err' });
+                                      else {
+                                        setBanner({ text: `${inst.name} subscription marked expired.`, type: 'ok' });
+                                        loadData();
+                                      }
+                                    }}
+                                    className="rounded-lg border border-rose-200 px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-50"
+                                  >
+                                    Expire
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSubTarget(inst)}
+                                  className="rounded-lg bg-slate-900 px-2.5 py-1 font-semibold text-white"
+                                >
+                                  Assign Plan
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </section>
 
@@ -2632,7 +2904,9 @@ export default function SuperAdminPage() {
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
                 >
                   <option value="institution_admin">Institution Admin (Head Teacher)</option>
+                  <option value="data_entry">Data Entry Operator</option>
                   <option value="teacher">Teacher</option>
+                  <option value="staff">School Staff</option>
                 </select>
               </div>
               <div>

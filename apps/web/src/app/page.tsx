@@ -11,7 +11,6 @@ import {
   BporiPortalBadge,
 } from '@/components/bpori/BporiBackdrop';
 import {
-  getMyMemberships,
   getMyProfile,
   getSession,
   sendPasswordReset,
@@ -60,30 +59,16 @@ export default function BporiLoginPage() {
   });
 
   async function afterSignIn() {
-    const [profile, memberships] = await Promise.all([
-      getMyProfile(),
-      getMyMemberships(),
-    ]);
+    const profile = await getMyProfile();
 
-    if (profile?.is_active === false || profile?.approval_status === 'suspended' || profile?.approval_status === 'rejected') {
+    if (
+      profile?.is_active === false ||
+      profile?.approval_status === 'suspended' ||
+      profile?.approval_status === 'rejected'
+    ) {
       await signOut();
       setMsg({
         text: 'Your account is not active. Please contact the Bpori administrator.',
-        type: 'error',
-      });
-      return;
-    }
-
-    const canEnterDashboard =
-      memberships.length > 0 || profile?.approval_status === 'approved';
-
-    if (!canEnterDashboard) {
-      await signOut();
-      setMsg({
-        text:
-          profile?.approval_status === 'pending'
-            ? 'Your account is pending Super Admin approval.'
-            : 'Your account has no access yet. Please contact your administrator.',
         type: 'error',
       });
       return;
@@ -164,10 +149,11 @@ export default function BporiLoginPage() {
         const { data, error } = await signUp(emailValue, password, fullName.trim());
         if (error) throw error;
         if (data.session) {
-          await signOut();
+          await afterSignIn();
+          return;
         }
         setMsg({
-          text: 'Account created! It is now awaiting Super Admin approval (check your email if confirmation is enabled).',
+          text: 'Account created! Check your email to confirm your address, then sign in.',
           type: 'success',
         });
         setMode('signin');

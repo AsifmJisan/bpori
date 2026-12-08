@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getMyMemberships, getMyProfile, getSupabaseClient, signOut } from '@/lib/supabase/client';
+import { getMyProfile, getSupabaseClient, signOut } from '@/lib/supabase/client';
 
 export default function AuthCallbackPage() {
   const router = useRouter();
@@ -23,27 +23,17 @@ export default function AuthCallbackPage() {
           return;
         }
 
-        const [profile, memberships] = await Promise.all([
-          getMyProfile(),
-          getMyMemberships(),
-        ]);
+        const profile = await getMyProfile();
 
-        const allowed =
-          memberships.length > 0 ||
-          (profile?.approval_status === 'approved' && profile?.is_active !== false);
+        const blocked =
+          profile?.is_active === false ||
+          profile?.approval_status === 'suspended' ||
+          profile?.approval_status === 'rejected';
 
-        if (!allowed) {
+        if (blocked) {
           await signOut();
-          setStatus('এই অ্যাকাউন্টটি এখনো অ্যাডমিন অনুমোদনের অপেক্ষায় আছে।');
-          timer = setTimeout(
-            () =>
-              router.replace(
-                profile?.approval_status === 'pending'
-                  ? '/?error=pending_approval'
-                  : '/?error=no_access'
-              ),
-            1000
-          );
+          setStatus('আপনার অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় বা স্থগিত আছে।');
+          timer = setTimeout(() => router.replace('/?error=no_access'), 1000);
           return;
         }
 

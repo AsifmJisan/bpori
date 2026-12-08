@@ -442,6 +442,24 @@ export async function getTenantAuthContext(
           `This institution portal is currently ${inst.status}. Please contact Bpori support.`
         );
       }
+      const { data: latestSub } = await supabase
+        .from('subscriptions')
+        .select('status, expires_at')
+        .eq('institution_id', inst.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestSub) {
+        const subExpired = latestSub.expires_at
+          ? new Date(String(latestSub.expires_at)).getTime() < Date.now()
+          : false;
+        if (latestSub.status === 'suspended' || latestSub.status === 'expired' || subExpired) {
+          throw new TenantAuthError(
+            'INACTIVE',
+            'This institution subscription is suspended or expired. Please renew your plan or contact Bpori support.'
+          );
+        }
+      }
     }
 
     const name =
@@ -3142,6 +3160,397 @@ export async function tenantApiFetch<T = unknown>(
     const { error } = await supabase.from('expenses').delete().eq('id', id).eq('institution_id', instId);
     if (error) throw new Error(error.message);
     return { ok: true } as T;
+  }
+
+  // ---------------- ACADEMIC GROUPS ----------------
+  if (pathname === '/academics/groups' && method === 'GET') {
+    const { data: settingsRow } = await supabase
+      .from('institution_settings')
+      .select('academic_groups')
+      .eq('institution_id', instId)
+      .maybeSingle();
+    const rawGroups = Array.isArray(settingsRow?.academic_groups)
+      ? (settingsRow.academic_groups as string[])
+      : ['General', 'Science', 'Commerce', 'Humanities'];
+    return { groups: rawGroups } as T;
+  }
+
+  if (pathname === '/academics/groups' && method === 'PATCH') {
+    const b = parseBody(options);
+    const groups = Array.isArray(b.groups)
+      ? Array.from(new Set(b.groups.map((g) => String(g).trim()).filter(Boolean)))
+      : ['General', 'Science', 'Commerce', 'Humanities'];
+    const { error } = await supabase
+      .from('institution_settings')
+      .upsert(
+        {
+          institution_id: instId,
+          academic_groups: groups,
+        },
+        { onConflict: 'institution_id' }
+      );
+    if (error) throw new Error(error.message);
+    return { groups } as T;
+  }
+
+  // ---------------- BULK STUDENT DATA ENTRY ----------------
+  if (pathname === '/students/bulk' && method === 'POST') {
+    const b = parseBody(options);
+    const rows = Array.isArray(b.students) ? (b.students as Record<string, unknown>[]) : [];
+    if (rows.length === 0) throw new Error('No student rows provided.');
+
+    const { data: ay } = await supabase
+      .from('academic_years')
+      .select('id')
+      .eq('institution_id', instId)
+      .order('is_current', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const created: Record<string, unknown>[] = [];
+    for (const row of rows) {
+      const fullName = String(row.fullName ?? '').trim();
+      const classId = String(row.classId ?? '').trim();
+      if (!fullName || !classId) continue;
+
+      const code = `STU-${new Date().getFullYear().toString().slice(-2)}-${Math.floor(10000 + Math.random() * 89999)}`;
+      const { data: stu, error: stuErr } = await supabase
+        .from('students')
+        .insert({
+          institution_id: instId,
+          student_code: code,
+          full_name: fullName,
+          class_id: classId,
+          section_id: row.sectionId ? String(row.sectionId) : null,
+          academic_year_id: ay?.id ?? null,
+          roll_number: row.rollNumber ? String(row.rollNumber).trim() : null,
+          academic_group: String(row.academicGroup ?? row.department ?? 'General').trim() || 'General',
+          gender: String(row.gender ?? 'male').toLowerCase(),
+          phone: String(row.phone ?? '').trim(),
+          guardian_phone: String(row.guardianPhone ?? '').trim(),
+          address: String(row.address ?? '').trim(),
+          status: String(row.status ?? 'active'),
+        })
+        .select('id, student_code, full_name, roll_number')
+        .single();
+      if (stuErr) throw new Error(`Failed on "${fullName}": ${stuErr.message}`);
+
+      if (stu?.id && (row.guardianName || row.guardianPhone)) {
+        const { data: g } = await supabase
+          .from('guardians')
+          .insert({
+            institution_id: instId,
+            full_name: String(row.guardianName ?? `${fullName}'s Guardian`).trim(),
+            phone: String(row.guardianPhone ?? '').trim(),
+          })
+          .select('id')
+          .single();
+        if (g?.id) {
+          await supabase.from('student_guardians').insert({
+            institution_id: instId,
+            student_id: stu.id,
+            guardian_id: g.id,
+            relationship: 'guardian',
+            is_primary: true,
+          });
+        }
+      }
+      if (stu) created.push(stu);
+    }
+    return { count: created.length, students: created } as T;
+  }
+
+  // ---------------- MERIT LIST & EXAM RESULTS ----------------
+  if (pathname.startsWith('/academics/exams/') && pathname.endsWith('/merit-list') && method === 'GET') {
+    const examId = pathname.replace('/academics/exams/', '').replace('/merit-list', '');
+    const filterClassId = query.get('classId') ?? '';
+    const filterSectionId = query.get('sectionId') ?? '';
+    const filterGroup = query.get('group') ?? '';
+
+    const [{ data: exam }, { data: examSubjects }, { data: scale }] = await Promise.all([
+      supabase.from('examinations').select('*, classes(name)').eq('id', examId).eq('institution_id', instId).single(),
+      supabase
+        .from('exam_subjects')
+        .select('id, subject_id, max_marks, pass_marks, subjects(name, code)')
+        .eq('examination_id', examId)
+        .eq('institution_id', instId),
+      supabase
+        .from('grading_scales')
+        .select('rules')
+        .eq('institution_id', instId)
+        .order('is_default', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    if (!exam) throw new Error('Examination not found');
+    const rules = (Array.isArray(scale?.rules) ? scale.rules : DEFAULT_GRADING_RULES) as GradingRule[];
+    const targetClassId = filterClassId || String(exam.class_id ?? '');
+
+    let stuQuery = supabase
+      .from('students')
+      .select('id, student_code, full_name, roll_number, academic_group, section_id, sections(name), classes(name)')
+      .eq('institution_id', instId)
+      .eq('status', 'active');
+    if (targetClassId) stuQuery = stuQuery.eq('class_id', targetClassId);
+    if (filterSectionId) stuQuery = stuQuery.eq('section_id', filterSectionId);
+    if (filterGroup && filterGroup !== 'all') stuQuery = stuQuery.eq('academic_group', filterGroup);
+
+    const esIds = (examSubjects ?? []).map((es: Record<string, unknown>) => String(es.id));
+    const [{ data: students }, { data: marksRows }] = await Promise.all([
+      stuQuery,
+      esIds.length > 0
+        ? supabase
+            .from('marks')
+            .select('student_id, exam_subject_id, total_obtained, grade_point, letter_grade, is_absent')
+            .eq('institution_id', instId)
+            .in('exam_subject_id', esIds)
+        : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    ]);
+
+    const subjectMap = new Map<string, { max: number; pass: number }>();
+    for (const es of examSubjects ?? []) {
+      subjectMap.set(String(es.id), {
+        max: Number(es.max_marks ?? 100),
+        pass: Number(es.pass_marks ?? 33),
+      });
+    }
+
+    const marksByStudent = new Map<string, Record<string, unknown>[]>();
+    for (const m of marksRows ?? []) {
+      const sid = String(m.student_id);
+      if (!marksByStudent.has(sid)) marksByStudent.set(sid, []);
+      marksByStudent.get(sid)!.push(m);
+    }
+
+    const entries = (students ?? []).map((st: Record<string, unknown>) => {
+      const sid = String(st.id);
+      const stMarks = marksByStudent.get(sid) ?? [];
+      let totalObtained = 0;
+      let totalMax = 0;
+      let gpaSum = 0;
+      let passed = stMarks.length > 0;
+
+      for (const m of stMarks) {
+        const subMeta = subjectMap.get(String(m.exam_subject_id)) ?? { max: 100, pass: 33 };
+        const obtained = Number(m.total_obtained ?? 0);
+        totalObtained += obtained;
+        totalMax += subMeta.max;
+        const g = computeGradeFromRules(obtained, subMeta.max, subMeta.pass, rules);
+        gpaSum += m.is_absent ? 0 : g.gpa;
+        if (m.is_absent || obtained < subMeta.pass || g.gpa === 0) {
+          passed = false;
+        }
+      }
+
+      const gpa = stMarks.length > 0 ? Number((gpaSum / stMarks.length).toFixed(2)) : 0;
+      const percentage = totalMax > 0 ? Number(((totalObtained / totalMax) * 100).toFixed(2)) : 0;
+      const overall = computeGradeFromRules(totalObtained, totalMax || 100, 0, rules);
+      const clsObj = (Array.isArray(st.classes) ? st.classes[0] : st.classes) as Record<string, unknown> | null;
+      const secObj = (Array.isArray(st.sections) ? st.sections[0] : st.sections) as Record<string, unknown> | null;
+
+      return {
+        studentId: sid,
+        studentCode: String(st.student_code ?? ''),
+        fullName: String(st.full_name ?? ''),
+        rollNumber: String(st.roll_number ?? ''),
+        className: String(clsObj?.name ?? ''),
+        sectionName: String(secObj?.name ?? ''),
+        academicGroup: String(st.academic_group ?? 'General'),
+        subjectsEntered: stMarks.length,
+        totalObtained,
+        totalMax,
+        percentage,
+        gpa: passed ? gpa : 0,
+        letterGrade: stMarks.length === 0 ? 'N/A' : passed ? overall.grade : 'F',
+        passed,
+      };
+    });
+
+    entries.sort((a, b) => {
+      if (a.subjectsEntered === 0 && b.subjectsEntered > 0) return 1;
+      if (b.subjectsEntered === 0 && a.subjectsEntered > 0) return -1;
+      if (a.passed !== b.passed) return a.passed ? -1 : 1;
+      if (b.gpa !== a.gpa) return b.gpa - a.gpa;
+      if (b.totalObtained !== a.totalObtained) return b.totalObtained - a.totalObtained;
+      return (Number(a.rollNumber) || 999999) - (Number(b.rollNumber) || 999999);
+    });
+
+    let rank = 0;
+    const ranked = entries.map((e) => {
+      if (e.subjectsEntered > 0 && e.passed) {
+        rank += 1;
+        return { ...e, meritPosition: rank };
+      }
+      return { ...e, meritPosition: null as number | null };
+    });
+
+    return {
+      exam: {
+        id: exam.id,
+        name: exam.name,
+        term: exam.term,
+        classId: exam.class_id,
+      },
+      meritList: ranked,
+    } as T;
+  }
+
+  // ---------------- CERTIFICATES ----------------
+  if (pathname === '/certificates' && method === 'GET') {
+    const { data, error } = await supabase
+      .from('certificates')
+      .select('*, students(id, student_code, full_name, roll_number, academic_group, gender, phone, guardian_phone, classes(name), sections(name))')
+      .eq('institution_id', instId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+
+    const certificates = (data ?? []).map((c: Record<string, unknown>) => {
+      const stu = (Array.isArray(c.students) ? c.students[0] : c.students) as Record<string, unknown> | null;
+      const cls = stu ? ((Array.isArray(stu.classes) ? stu.classes[0] : stu.classes) as Record<string, unknown> | null) : null;
+      const sec = stu ? ((Array.isArray(stu.sections) ? stu.sections[0] : stu.sections) as Record<string, unknown> | null) : null;
+      const payload = (c.payload && typeof c.payload === 'object' ? c.payload : {}) as Record<string, unknown>;
+      return {
+        id: c.id,
+        studentId: c.student_id,
+        certificateType: c.certificate_type,
+        certificateNo: c.serial_no,
+        issuedOn: c.issued_date,
+        remarks: String(payload.remarks ?? ''),
+        createdAt: c.created_at,
+        student: stu
+          ? {
+              id: stu.id,
+              studentCode: stu.student_code,
+              fullName: stu.full_name,
+              rollNumber: stu.roll_number,
+              academicGroup: stu.academic_group,
+              className: cls?.name ?? '',
+              sectionName: sec?.name ?? '',
+            }
+          : null,
+      };
+    });
+    return { certificates } as T;
+  }
+
+  if (pathname === '/certificates' && method === 'POST') {
+    const b = parseBody(options);
+    const studentId = String(b.studentId ?? '').trim();
+    const certificateType = String(b.certificateType ?? 'testimonial').trim();
+    if (!studentId) throw new Error('Please select a student');
+    const certNo =
+      String(b.certificateNo ?? '').trim() ||
+      `CERT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+
+    const { data, error } = await supabase
+      .from('certificates')
+      .insert({
+        institution_id: instId,
+        student_id: studentId,
+        certificate_type: certificateType,
+        serial_no: certNo,
+        issued_date: String(b.issuedOn ?? getLocalTodayIso()),
+        payload: { remarks: String(b.remarks ?? '').trim() },
+        issued_by: session.user.id,
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return { certificate: data } as T;
+  }
+
+  if (pathname.startsWith('/certificates/') && method === 'DELETE') {
+    const id = pathname.replace('/certificates/', '');
+    const { error } = await supabase.from('certificates').delete().eq('id', id).eq('institution_id', instId);
+    if (error) throw new Error(error.message);
+    return { ok: true } as T;
+  }
+
+  // ---------------- COMMUNICATION LOGS ----------------
+  if (pathname === '/communication/logs' && method === 'GET') {
+    const { data, error } = await supabase
+      .from('communication_logs')
+      .select('*')
+      .eq('institution_id', instId)
+      .order('sent_at', { ascending: false })
+      .limit(100);
+    if (error) throw new Error(error.message);
+
+    const recipientIds = Array.from(
+      new Set(
+        (data ?? [])
+          .map((l: Record<string, unknown>) => l.recipient_id)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      )
+    );
+    const studentMap = new Map<string, { full_name: string; student_code: string }>();
+    if (recipientIds.length > 0) {
+      const { data: stuRows } = await supabase
+        .from('students')
+        .select('id, full_name, student_code')
+        .eq('institution_id', instId)
+        .in('id', recipientIds);
+      for (const s of stuRows ?? []) {
+        studentMap.set(String(s.id), {
+          full_name: String(s.full_name ?? ''),
+          student_code: String(s.student_code ?? ''),
+        });
+      }
+    }
+
+    const logs = (data ?? []).map((l: Record<string, unknown>) => {
+      const stu = l.recipient_id ? studentMap.get(String(l.recipient_id)) : undefined;
+      return {
+        id: l.id,
+        studentId: l.recipient_id ?? null,
+        studentName: stu?.full_name || 'Student / Guardian',
+        studentCode: stu?.student_code ?? '',
+        channel: l.channel,
+        recipientPhone: l.recipient_phone,
+        message: l.message,
+        createdAt: l.sent_at,
+      };
+    });
+    return { logs } as T;
+  }
+
+  if (pathname === '/communication/logs' && method === 'POST') {
+    const b = parseBody(options);
+    const { data, error } = await supabase
+      .from('communication_logs')
+      .insert({
+        institution_id: instId,
+        recipient_type: 'student',
+        recipient_id: b.studentId ? String(b.studentId) : null,
+        channel: String(b.channel ?? 'whatsapp'),
+        recipient_phone: String(b.recipientPhone ?? ''),
+        message: String(b.message ?? ''),
+        status: 'initiated',
+        sent_by: session.user.id,
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return { log: data } as T;
+  }
+
+  // ---------------- MEMBER PERMISSIONS ----------------
+  if (pathname.startsWith('/members/') && pathname.endsWith('/permissions') && method === 'PATCH') {
+    const memberId = pathname.replace('/members/', '').replace('/permissions', '');
+    const b = parseBody(options);
+    const updates: Record<string, unknown> = {};
+    if (b.permissions && typeof b.permissions === 'object') updates.permissions = b.permissions;
+    if (b.role) updates.role = String(b.role);
+    const { data, error } = await supabase
+      .from('institution_members')
+      .update(updates)
+      .eq('id', memberId)
+      .eq('institution_id', instId)
+      .select('id, role, permissions')
+      .single();
+    if (error) throw new Error(error.message);
+    return { member: data } as T;
   }
 
   throw new Error(`Unsupported route: ${method} ${pathname}`);

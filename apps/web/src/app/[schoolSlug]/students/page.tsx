@@ -15,8 +15,10 @@ import {
   ListOrdered,
   Camera,
   Save,
+  Upload,
 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
+import { useTenant } from '@/lib/tenant/context';
 import { tenantApiFetch, formatBDT, tenantHref } from '@/lib/tenant/api';
 
 interface StudentRow {
@@ -44,8 +46,21 @@ interface ClassItem {
 
 function StudentsContent() {
   const { schoolSlug = '' } = useParams<{ schoolSlug: string }>();
+  const { hasPermission } = useTenant();
   const searchParams = useSearchParams();
   const initialClassId = searchParams.get('classId') ?? 'all';
+  const canAddStudents = hasPermission('add_students');
+  const canEditStudents = hasPermission('edit_students');
+  const canBulkImport = hasPermission('bulk_import') || canAddStudents;
+  const canCommunicate = hasPermission('send_communications');
+
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkClassId, setBulkClassId] = useState('');
+  const [bulkSectionId, setBulkSectionId] = useState('');
+  const [bulkCsv, setBulkCsv] = useState(
+    'Rahim Uddin, 1, General, male, 01700000001, Karim Uddin, 01700000002, Dhaka\nFatema Khatun, 2, Science, female, 01800000001, Salam Mia, 01800000002, Gazipur'
+  );
+  const [bulkSaving, setBulkSaving] = useState(false);
 
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -282,25 +297,43 @@ function StudentsContent() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={openAssignRollsModal}
-            disabled={classes.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-50"
-          >
-            <ListOrdered className="h-4 w-4 text-blue-700" />
-            <span>Assign Rolls</span>
-          </button>
-          <button
-            onClick={() => {
-              setModalOpen(true);
-              if (formClassId) fetchSuggestedRoll(formClassId, formSectionId);
-            }}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-slate-800"
-          >
-          <UserPlus className="h-4 w-4" />
-          <span>Add Student</span>
-        </button>
+          {canEditStudents && (
+            <button
+              type="button"
+              onClick={openAssignRollsModal}
+              disabled={classes.length === 0}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              <ListOrdered className="h-4 w-4 text-blue-700" />
+              <span>Assign Rolls</span>
+            </button>
+          )}
+          {canBulkImport && (
+            <button
+              type="button"
+              onClick={() => {
+                setBulkClassId((prev) => prev || classes[0]?.id || '');
+                setBulkOpen(true);
+              }}
+              disabled={classes.length === 0}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-800 shadow-2xs transition hover:bg-blue-100 disabled:opacity-50"
+            >
+              <Upload className="h-4 w-4" />
+              <span>Bulk Data Entry</span>
+            </button>
+          )}
+          {canAddStudents && (
+            <button
+              onClick={() => {
+                setModalOpen(true);
+                if (formClassId) fetchSuggestedRoll(formClassId, formSectionId);
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-slate-800"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Add Student</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -497,24 +530,57 @@ function StudentsContent() {
                         <Phone className="h-3 w-3 text-slate-400" />
                         <span>{st.guardianPhone || st.phone || '—'}</span>
                       </div>
-                      {(st.guardianPhone || st.phone) && (
+                      {(st.guardianPhone || st.phone) && canCommunicate && (
                         <div className="mt-1 flex flex-wrap gap-1 text-[10px] font-semibold">
                           <a
                             href={`https://wa.me/${(st.guardianPhone || st.phone).replace(/[^0-9]/g, '')}`}
                             target="_blank"
                             rel="noreferrer"
+                            onClick={() => {
+                              tenantApiFetch(schoolSlug, '/communication/logs', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                  studentId: st.id,
+                                  channel: 'whatsapp',
+                                  recipientPhone: st.guardianPhone || st.phone,
+                                  message: `Quick WhatsApp opened for ${st.name}`,
+                                }),
+                              }).catch(() => {});
+                            }}
                             className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700 hover:bg-emerald-100"
                           >
                             WhatsApp
                           </a>
                           <a
                             href={`tel:${st.guardianPhone || st.phone}`}
+                            onClick={() => {
+                              tenantApiFetch(schoolSlug, '/communication/logs', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                  studentId: st.id,
+                                  channel: 'call',
+                                  recipientPhone: st.guardianPhone || st.phone,
+                                  message: `Quick call initiated for ${st.name}`,
+                                }),
+                              }).catch(() => {});
+                            }}
                             className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700 hover:bg-blue-100"
                           >
                             Call
                           </a>
                           <a
                             href={`sms:${st.guardianPhone || st.phone}`}
+                            onClick={() => {
+                              tenantApiFetch(schoolSlug, '/communication/logs', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                  studentId: st.id,
+                                  channel: 'sms',
+                                  recipientPhone: st.guardianPhone || st.phone,
+                                  message: `Quick SMS opened for ${st.name}`,
+                                }),
+                              }).catch(() => {});
+                            }}
                             className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700 hover:bg-slate-200"
                           >
                             SMS
@@ -936,6 +1002,158 @@ function StudentsContent() {
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>{savingRolls ? 'Saving...' : 'Save All Rolls'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {bulkOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Bulk Student Data Entry (CSV Import)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  For central data-entry team or school staff: paste rows or upload a CSV file.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBulkOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setError('');
+                const lines = bulkCsv
+                  .split(/\r?\n/)
+                  .map((l) => l.trim())
+                  .filter(Boolean);
+                const parsed = lines
+                  .filter((l, idx) => !(idx === 0 && l.toLowerCase().startsWith('full name')))
+                  .map((line) => {
+                    const cols = line.split(',').map((c) => c.trim());
+                    return {
+                      fullName: cols[0] ?? '',
+                      rollNumber: cols[1] ?? '',
+                      academicGroup: cols[2] || 'General',
+                      gender: cols[3] || 'male',
+                      phone: cols[4] ?? '',
+                      guardianName: cols[5] ?? '',
+                      guardianPhone: cols[6] ?? '',
+                      address: cols[7] ?? '',
+                      classId: bulkClassId,
+                      sectionId: bulkSectionId || null,
+                    };
+                  })
+                  .filter((r) => r.fullName);
+
+                if (!bulkClassId || parsed.length === 0) {
+                  setError('Select a target class and enter at least one valid student row.');
+                  return;
+                }
+                setBulkSaving(true);
+                try {
+                  const res = await tenantApiFetch<{ count: number }>(schoolSlug, '/students/bulk', {
+                    method: 'POST',
+                    body: JSON.stringify({ students: parsed }),
+                  });
+                  setBulkOpen(false);
+                  setToast(`Imported ${res.count} student(s) successfully.`);
+                  loadStudents();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Bulk import failed');
+                } finally {
+                  setBulkSaving(false);
+                }
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">Target Class *</label>
+                  <select
+                    required
+                    value={bulkClassId}
+                    onChange={(e) => {
+                      setBulkClassId(e.target.value);
+                      setBulkSectionId('');
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                  >
+                    <option value="">Select Class</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-slate-700">Target Section</label>
+                  <select
+                    value={bulkSectionId}
+                    onChange={(e) => setBulkSectionId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                  >
+                    <option value="">Main / None</option>
+                    {(classes.find((c) => c.id === bulkClassId)?.sections ?? []).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="font-bold text-slate-700">
+                    CSV Rows (Full Name, Roll, Group, Gender, Phone, Guardian Name, Guardian Phone, Address)
+                  </label>
+                  <label className="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50">
+                    Upload .CSV
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={async (ev) => {
+                        const f = ev.target.files?.[0];
+                        if (f) setBulkCsv(await f.text());
+                      }}
+                    />
+                  </label>
+                </div>
+                <textarea
+                  rows={8}
+                  value={bulkCsv}
+                  onChange={(e) => setBulkCsv(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] outline-none focus:border-blue-700 focus:bg-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={bulkSaving}
+                  className="rounded-xl bg-slate-900 px-5 py-2 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {bulkSaving ? 'Importing…' : 'Import Students'}
                 </button>
               </div>
             </form>

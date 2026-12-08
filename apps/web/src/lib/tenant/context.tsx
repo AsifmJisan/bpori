@@ -10,6 +10,7 @@ import {
   type TenantSchoolSummary,
 } from '@/lib/tenant/api';
 import { onAuthChange } from '@/lib/supabase/client';
+import { resolveRolePermission } from '@/lib/tenant/permissions';
 
 export type TenantAccessStatus =
   | 'loading'
@@ -155,8 +156,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   const hasPermission = useCallback(
     (permission: string) => {
       if (!user) return false;
-      if (user.isSuperAdmin || user.role === 'institution_admin') return true;
-      return Boolean(user.permissions?.[permission]);
+      return resolveRolePermission(user.role, user.isSuperAdmin, user.permissions, permission);
     },
     [user]
   );

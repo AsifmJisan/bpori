@@ -31,6 +31,8 @@ import {
   ShieldAlert,
   Loader2,
   ChevronDown,
+  Award,
+  MessageSquare,
 } from 'lucide-react';
 import { SchoolCrest } from './SchoolCrest';
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
@@ -291,28 +293,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const href = (sub: string) => tenantHref(schoolSlug, sub);
+  const canStudents = hasPermission('view_students');
+  const canAdmissions = hasPermission('manage_admissions') || hasPermission('add_students');
+  const canAdmitCards = hasPermission('generate_marksheets');
+  const canCertificates = hasPermission('manage_certificates') || hasPermission('generate_marksheets');
+  const canAttendance = hasPermission('manage_attendance');
+  const canAssignments = hasPermission('manage_assignments');
+  const canExams = hasPermission('manage_exams') || hasPermission('enter_marks') || hasPermission('view_results');
+  const canComms = hasPermission('send_communications');
+  const canStaff = hasPermission('manage_staff');
   const canFinance = hasPermission('manage_payments') || hasPermission('view_reports');
+  const canConfig = hasPermission('manage_settings') || hasPermission('manage_notices') || hasPermission('manage_classes');
 
   const navGroups: NavGroup[] = [
     {
       label: 'Overview',
       items: [
         { href: href('/'), label: t('dashboard'), icon: LayoutDashboard },
-        { href: href('/students'), label: t('students'), icon: Users },
-        { href: href('/admissions'), label: t('admission'), icon: UserPlus },
-        { href: href('/admit-cards'), label: t('admitCard'), icon: IdCard },
+        ...(canStudents ? [{ href: href('/students'), label: t('students'), icon: Users }] : []),
+        ...(canAdmissions ? [{ href: href('/admissions'), label: t('admission'), icon: UserPlus }] : []),
+        ...(canAdmitCards ? [{ href: href('/admit-cards'), label: t('admitCard'), icon: IdCard }] : []),
+        ...(canCertificates ? [{ href: href('/certificates'), label: 'Certificates', icon: Award }] : []),
       ],
     },
-    {
-      label: 'Academics',
-      items: [
-        { href: href('/attendance'), label: t('attendance'), icon: CalendarCheck },
-        { href: href('/assignments'), label: t('assignments'), icon: ClipboardList },
-        { href: href('/exams'), label: t('exams'), icon: FileText },
-        { href: href('/teachers'), label: t('teachers'), icon: GraduationCap },
-        { href: href('/staff'), label: t('staffManage'), icon: Briefcase },
-      ],
-    },
+    ...(canAttendance || canAssignments || canExams || canComms || canStaff
+      ? [
+          {
+            label: 'Academics & Outreach',
+            items: [
+              ...(canAttendance ? [{ href: href('/attendance'), label: t('attendance'), icon: CalendarCheck }] : []),
+              ...(canAssignments ? [{ href: href('/assignments'), label: t('assignments'), icon: ClipboardList }] : []),
+              ...(canExams ? [{ href: href('/exams'), label: t('exams'), icon: FileText }] : []),
+              ...(canComms ? [{ href: href('/communication'), label: 'Communication', icon: MessageSquare }] : []),
+              ...(canStaff ? [{ href: href('/teachers'), label: t('teachers'), icon: GraduationCap }] : []),
+              ...(canStaff ? [{ href: href('/staff'), label: t('staffManage'), icon: Briefcase }] : []),
+            ],
+          },
+        ]
+      : []),
     ...(canFinance
       ? [
           {
@@ -326,13 +344,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           },
         ]
       : []),
-    {
-      label: 'Configuration',
-      items: [
-        { href: href('/settings'), label: t('academicSettings'), icon: Settings },
-        { href: href('/school'), label: t('landingPage'), icon: Globe },
-      ],
-    },
+    ...(canConfig
+      ? [
+          {
+            label: 'Configuration',
+            items: [
+              { href: href('/settings'), label: t('academicSettings'), icon: Settings },
+              { href: href('/school'), label: t('landingPage'), icon: Globe },
+            ],
+          },
+        ]
+      : []),
   ];
 
   async function handleQuickLookup(e: React.FormEvent) {

@@ -362,6 +362,8 @@
 }
 
 .bpori-dash-topbar {
+  position: relative;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -513,20 +515,41 @@
   transition: transform .12s, box-shadow .15s;
 }
 
-a.bpori-dash-module:hover {
+a.bpori-dash-module:hover,
+button.bpori-dash-module:hover {
   transform: translateY(-2px);
   box-shadow: 0 24px 55px rgba(50, 105, 205, .2);
+  border-color: #c7d9f6;
 }
 
 .bpori-dash-module-icon {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
-  margin-bottom: 12px;
-  font-size: 20px;
+  margin-bottom: 14px;
+  color: var(--blue);
   background: rgba(11, 87, 208, .09);
-  border-radius: 12px;
+  border: 1px solid rgba(11, 87, 208, .15);
+  border-radius: 13px;
+}
+
+.bpori-dash-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.bpori-dash-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--navy-deep);
 }
 
 .bpori-dash-module h2 {
