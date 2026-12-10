@@ -60,23 +60,46 @@ export default function TeachersPage() {
   const loadAll = useCallback(async () => {
     if (!schoolSlug) return;
     setPageError('');
-    try {
-      const supabase = getSupabaseClient();
-      const [res, memResult] = await Promise.all([
-        tenantApiFetch<{ teachers: TeacherItem[] }>(schoolSlug, '/academics/teachers'),
-        institutionId && canManageAccess
-          ? supabase.rpc('list_institution_members', { p_institution_id: institutionId })
-          : Promise.resolve({ data: null, error: null }),
-      ]);
-      setTeachers(res.teachers);
-      if (memResult.error) throw new Error(memResult.error.message);
-      if (Array.isArray(memResult.data)) {
+    const supabase = getSupabaseClient();
+    const [teachersOutcome, membersOutcome] = await Promise.allSettled([
+      tenantApiFetch<{ teachers: TeacherItem[] }>(schoolSlug, '/academics/teachers'),
+      institutionId && canManageAccess
+        ? supabase.rpc('list_institution_members', { p_institution_id: institutionId })
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    const errors: string[] = [];
+    if (teachersOutcome.status === 'fulfilled') {
+      setTeachers(teachersOutcome.value.teachers);
+    } else {
+      errors.push(
+        teachersOutcome.reason instanceof Error
+          ? teachersOutcome.reason.message
+          : 'Unable to load teachers.'
+      );
+    }
+
+    if (membersOutcome.status === 'fulfilled') {
+      const memResult = membersOutcome.value;
+      if (memResult.error) {
+        setMembers([]);
+        errors.push(memResult.error.message);
+      } else if (Array.isArray(memResult.data)) {
         setMembers(memResult.data as PortalMember[]);
       } else {
         setMembers([]);
       }
-    } catch (err) {
-      setPageError(err instanceof Error ? err.message : 'Unable to load teachers.');
+    } else {
+      setMembers([]);
+      errors.push(
+        membersOutcome.reason instanceof Error
+          ? membersOutcome.reason.message
+          : 'Unable to load institution members.'
+      );
+    }
+
+    if (errors.length > 0) {
+      setPageError(errors.join(' '));
     }
   }, [schoolSlug, institutionId, canManageAccess]);
 
