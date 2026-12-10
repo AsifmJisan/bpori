@@ -53,6 +53,7 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   manage_settings: 'Manage Academic Settings',
 };
 
+// Keep in sync with private.has_institution_permission in supabase/migrations/202612100010_security_hardening.sql.
 export const ROLE_DEFAULT_PERMISSIONS: Record<string, Record<string, boolean>> = {
   data_entry: {
     view_students: true,
