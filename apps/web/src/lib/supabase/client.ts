@@ -202,24 +202,5 @@ export async function getMyMemberships(): Promise<InstitutionMembership[]> {
     }
   }
 
-  // Fallback for pre-migration environments or legacy rows still in user_memberships
-  if (results.length === 0) {
-    const { data: legacy } = await supabase
-      .from('user_memberships')
-      .select('role, institution_id, is_active')
-      .eq('user_id', session.user.id)
-      .eq('is_active', true);
-
-    if (Array.isArray(legacy)) {
-      for (const row of legacy) {
-        results.push({
-          role: row.role,
-          institution_id: row.institution_id,
-          is_active: row.is_active,
-        });
-      }
-    }
-  }
-
   return results;
 }

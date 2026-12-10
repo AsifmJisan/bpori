@@ -648,16 +648,6 @@ export interface Database {
           created_at: string;
         }
       >;
-      user_memberships: TableDef<
-        {
-          id: string;
-          user_id: string;
-          institution_id: string | null;
-          role: string;
-          is_active: boolean;
-          created_at: string;
-        }
-      >;
     };
     Views: {
       [_ in never]: never;

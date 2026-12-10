@@ -34,7 +34,6 @@ import {
 } from 'lucide-react';
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
 import type { Database } from '@/lib/supabase/database.types';
-import { generateCode } from '@/lib/utils/ids';
 import {
   getMyMemberships,
   getMyProfile,
@@ -443,7 +442,7 @@ export default function SuperAdminPage() {
     setSlugTouched(false);
     setFormName('');
     setFormSlug('');
-    setFormCode(generateCode('BPORI', { includeYear: false, sliceLength: 4 }));
+    setFormCode(`BPORI-${crypto.randomUUID().slice(0, 4).toUpperCase()}`);
     setFormShortName('');
     setFormType('school');
     setFormEiin('');

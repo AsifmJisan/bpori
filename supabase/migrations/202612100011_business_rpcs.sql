@@ -1497,3 +1497,60 @@ $$;
 
 revoke all on function public.link_teacher_to_member(uuid, uuid) from public, anon;
 grant execute on function public.link_teacher_to_member(uuid, uuid) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 8. Default sequential code trigger for direct inserts & legacy cleanup
+-- ----------------------------------------------------------------------------
+create or replace function private.assign_default_code()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_short text;
+begin
+  if tg_table_name = 'students' then
+    if coalesce(trim(new.student_code), '') = '' then
+      select short_name into v_short from public.institutions where id = new.institution_id;
+      new.student_code := private.next_code(new.institution_id, 'student_code', coalesce(nullif(v_short, ''), 'STU'));
+    end if;
+  elsif tg_table_name = 'teachers' then
+    if coalesce(trim(new.employee_code), '') = '' then
+      new.employee_code := private.next_code(new.institution_id, 'teacher_code', 'TCH');
+    end if;
+  elsif tg_table_name = 'staff' then
+    if coalesce(trim(new.employee_code), '') = '' then
+      new.employee_code := private.next_code(new.institution_id, 'staff_code', 'STF');
+    end if;
+  elsif tg_table_name = 'certificates' then
+    if coalesce(trim(new.serial_no), '') = '' then
+      new.serial_no := private.next_code(new.institution_id, 'certificate_no', 'CERT');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_students_default_code on public.students;
+create trigger trg_students_default_code
+  before insert on public.students
+  for each row execute function private.assign_default_code();
+
+drop trigger if exists trg_teachers_default_code on public.teachers;
+create trigger trg_teachers_default_code
+  before insert on public.teachers
+  for each row execute function private.assign_default_code();
+
+drop trigger if exists trg_staff_default_code on public.staff;
+create trigger trg_staff_default_code
+  before insert on public.staff
+  for each row execute function private.assign_default_code();
+
+drop trigger if exists trg_certificates_default_code on public.certificates;
+create trigger trg_certificates_default_code
+  before insert on public.certificates
+  for each row execute function private.assign_default_code();
+
+-- Drop legacy pre-Phase-1 membership table
+drop table if exists public.user_memberships cascade;

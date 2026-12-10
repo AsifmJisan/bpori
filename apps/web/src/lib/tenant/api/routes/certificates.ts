@@ -1,5 +1,4 @@
 import type { Json } from '@/lib/supabase/database.types';
-import { generateCode } from '@/lib/utils/ids';
 import { getLocalTodayIso } from '../format';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
@@ -48,9 +47,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     const studentId = String(b.studentId ?? '').trim();
     const certificateType = String(b.certificateType ?? 'testimonial').trim();
     if (!studentId) throw new Error('Please select a student');
-    const certNo =
-      String(b.certificateNo ?? '').trim() ||
-      generateCode('CERT');
+    const certNo = String(b.certificateNo ?? '').trim();
 
     const { data, error } = await supabase
       .from('certificates')

@@ -1,4 +1,3 @@
-import { generateCode } from '@/lib/utils/ids';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
 export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unknown | undefined> {
@@ -27,12 +26,11 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
   }
 
   if (pathname === '/academics/teachers' && method === 'POST') {
-    const code = generateCode('TCH', { includeYear: false, sliceLength: 5 });
     const { data, error } = await supabase
       .from('teachers')
       .insert({
         institution_id: instId,
-        employee_code: code,
+        employee_code: '',
         full_name: String(b.name ?? ''),
         designation: String(b.designation ?? ''),
         primary_subject: String(b.subject ?? ''),
@@ -95,12 +93,11 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
   }
 
   if (pathname === '/academics/staff' && method === 'POST') {
-    const code = generateCode('STF', { includeYear: false, sliceLength: 5 });
     const { data, error } = await supabase
       .from('staff')
       .insert({
         institution_id: instId,
-        employee_code: code,
+        employee_code: '',
         full_name: String(b.name ?? ''),
         job_title: String(b.role ?? ''),
         department: String(b.department ?? 'Administration'),

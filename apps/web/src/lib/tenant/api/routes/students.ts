@@ -1,5 +1,4 @@
 import type { Json } from '@/lib/supabase/database.types';
-import { generateCode } from '@/lib/utils/ids';
 import { resolveStorageUrl } from '../auth';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
@@ -164,8 +163,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
 
   if (pathname === '/students' && method === 'POST') {
     const code =
-      (typeof b.studentCode === 'string' && b.studentCode.trim()) ||
-      generateCode(inst.shortName || 'STU');
+      (typeof b.studentCode === 'string' && b.studentCode.trim()) || '';
 
     const { data, error } = await supabase
       .from('students')
