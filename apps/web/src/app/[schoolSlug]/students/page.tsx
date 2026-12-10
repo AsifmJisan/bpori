@@ -58,7 +58,7 @@ function StudentsContent() {
   const [bulkClassId, setBulkClassId] = useState('');
   const [bulkSectionId, setBulkSectionId] = useState('');
   const [bulkCsv, setBulkCsv] = useState(
-    'Rahim Uddin, 1, General, male, 01700000001, Karim Uddin, 01700000002, Dhaka\nFatema Khatun, 2, Science, female, 01800000001, Salam Mia, 01800000002, Gazipur'
+    'Rahim Uddin, 1, General, Male, 01700000001, Karim Uddin, 01700000002, Dhaka\nFatema Khatun, 2, Science, Female, 01800000001, Salam Mia, 01800000002, Gazipur'
   );
   const [bulkSaving, setBulkSaving] = useState(false);
 
@@ -1045,7 +1045,7 @@ function StudentsContent() {
                       fullName: cols[0] ?? '',
                       rollNumber: cols[1] ?? '',
                       academicGroup: cols[2] || 'General',
-                      gender: cols[3] || 'male',
+                      gender: cols[3] || 'Male',
                       phone: cols[4] ?? '',
                       guardianName: cols[5] ?? '',
                       guardianPhone: cols[6] ?? '',

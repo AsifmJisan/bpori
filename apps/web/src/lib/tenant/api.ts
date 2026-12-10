@@ -3195,6 +3195,12 @@ export async function tenantApiFetch<T = unknown>(
 
   // ---------------- BULK STUDENT DATA ENTRY ----------------
   if (pathname === '/students/bulk' && method === 'POST') {
+    const normalizeGender = (input: string): 'Male' | 'Female' | 'Other' => {
+      const v = input.trim().toLowerCase();
+      if (v === 'male' || v === 'm' || v === 'ছেলে') return 'Male';
+      if (v === 'female' || v === 'f' || v === 'মেয়ে' || v === 'মেয়ে') return 'Female';
+      return 'Other';
+    };
     const b = parseBody(options);
     const rows = Array.isArray(b.students) ? (b.students as Record<string, unknown>[]) : [];
     if (rows.length === 0) throw new Error('No student rows provided.');
@@ -3229,7 +3235,7 @@ export async function tenantApiFetch<T = unknown>(
           academic_year_id: ay?.id ?? null,
           roll_number: row.rollNumber ? String(row.rollNumber).trim() : '',
           academic_group: String(row.academicGroup ?? row.department ?? 'General').trim() || 'General',
-          gender: String(row.gender ?? 'male').toLowerCase(),
+          gender: normalizeGender(String(row.gender ?? 'Male')),
           phone: String(row.phone ?? '').trim(),
           guardian_phone: String(row.guardianPhone ?? '').trim(),
           address: String(row.address ?? '').trim(),
