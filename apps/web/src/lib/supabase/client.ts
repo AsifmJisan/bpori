@@ -1,5 +1,6 @@
 import { createClient, type AuthChangeEvent, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { getSiteUrl, getSupabaseAnonKey, getSupabaseUrl } from '@/lib/config/env';
+import type { Database } from '@/lib/supabase/database.types';
 
 const PERSIST_FLAG = 'bpori_persist';
 const OK_HOSTS = ['bpori.com', 'www.bpori.com', 'localhost', '127.0.0.1'];
@@ -54,11 +55,11 @@ const authStorage = {
   },
 };
 
-let client: SupabaseClient | null = null;
+let client: SupabaseClient<Database> | null = null;
 
-export function getSupabaseClient(): SupabaseClient {
+export function getSupabaseClient(): SupabaseClient<Database> {
   if (!client) {
-    client = createClient(getSupabaseUrl(), getSupabaseAnonKey(), {
+    client = createClient<Database>(getSupabaseUrl(), getSupabaseAnonKey(), {
       auth: {
         storage: authStorage,
         persistSession: true,
@@ -203,7 +204,18 @@ export async function getMyMemberships(): Promise<InstitutionMembership[]> {
 
   // Fallback for pre-migration environments or legacy rows still in user_memberships
   if (results.length === 0) {
-    const { data: legacy } = await supabase
+    const legacyClient = supabase as unknown as {
+      from: (table: string) => {
+        select: (cols: string) => {
+          eq: (col: string, val: string) => {
+            eq: (col: string, val: boolean) => Promise<{
+              data: { role: string; institution_id: string; is_active: boolean }[] | null;
+            }>;
+          };
+        };
+      };
+    };
+    const { data: legacy } = await legacyClient
       .from('user_memberships')
       .select('role, institution_id, is_active')
       .eq('user_id', session.user.id)

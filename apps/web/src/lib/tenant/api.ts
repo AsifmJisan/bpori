@@ -1,5 +1,8 @@
 import type { Session } from '@supabase/supabase-js';
 import { getSession, getSupabaseClient } from '@/lib/supabase/client';
+import type { Database, Json } from '@/lib/supabase/database.types';
+
+type Tables = Database['public']['Tables'];
 
 export class TenantAuthError extends Error {
   code: 'UNAUTHENTICATED' | 'FORBIDDEN' | 'INACTIVE' | 'NOT_FOUND';
@@ -627,7 +630,7 @@ export async function tenantApiFetch<T = unknown>(
   // ---------------- SETTINGS & NOTICES ----------------
   if (pathname === '/public/settings' && method === 'PATCH') {
     const b = parseBody(options);
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['institutions']['Update'] = {};
     if (b.schoolName !== undefined) updates.name = String(b.schoolName);
     if (b.shortName !== undefined) updates.short_name = String(b.shortName);
     if (b.tagline !== undefined) updates.tagline = String(b.tagline);
@@ -662,7 +665,7 @@ export async function tenantApiFetch<T = unknown>(
       .order('published_at', { ascending: false });
     if (error) throw new Error(error.message);
     return {
-      notices: (data ?? []).map((n) => ({
+      notices: ((data ?? []) as unknown as Record<string, unknown>[]).map((n) => ({
         id: n.id,
         title: n.title,
         content: n.content,
@@ -686,7 +689,7 @@ export async function tenantApiFetch<T = unknown>(
         category: mappedCat,
         is_published: true,
         published_by: session.user.id,
-      })
+      } as unknown as Tables['notices']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -762,11 +765,11 @@ export async function tenantApiFetch<T = unknown>(
         totalDue,
         thisMonthPaid,
       },
-      classStats: (classRows ?? []).map((c) => ({
-        id: c.id,
+      classStats: ((classRows ?? []) as unknown as Record<string, unknown>[]).map((c) => ({
+        id: String(c.id),
         name: c.name,
         category: c.category,
-        studentCount: classCountMap.get(c.id) ?? 0,
+        studentCount: classCountMap.get(String(c.id)) ?? 0,
         monthlyFee: String(c.monthly_fee),
       })),
       recentPayments: (recentPayRows ?? []).map((p: Record<string, unknown>) => {
@@ -791,7 +794,7 @@ export async function tenantApiFetch<T = unknown>(
         startDate: e.start_date ?? '',
         status: e.is_published ? 'completed' : 'upcoming',
       })),
-      latestNotices: (noticeRows ?? []).map((n) => ({
+      latestNotices: ((noticeRows ?? []) as unknown as Record<string, unknown>[]).map((n) => ({
         id: n.id,
         title: n.title,
         content: n.content,
@@ -814,7 +817,7 @@ export async function tenantApiFetch<T = unknown>(
       .select('id, student_code, full_name, roll_number, class_id, section_id, academic_group, gender, phone, guardian_phone, address, photo_path, status, classes(name, sort_order), sections(name), academic_years(name)')
       .eq('institution_id', instId);
 
-    if (status && status !== 'all') req = req.eq('status', status);
+    if (status && status !== 'all') req = req.eq('status', status as Tables['students']['Row']['status']);
     if (classId && classId !== 'all') req = req.eq('class_id', classId);
     if (sectionId && sectionId !== 'all') req = req.eq('section_id', sectionId);
 
@@ -946,7 +949,7 @@ export async function tenantApiFetch<T = unknown>(
         class_id: String(b.classId ?? ''),
         section_id: b.sectionId ? String(b.sectionId) : null,
         academic_group: String(b.department ?? 'General'),
-        gender: String(b.gender ?? 'Male'),
+        gender: String(b.gender ?? 'Male') as Tables['students']['Row']['gender'],
         date_of_birth: b.dateOfBirth ? String(b.dateOfBirth) : null,
         phone: String(b.phone ?? ''),
         father_name: String(b.guardianName ?? ''),
@@ -955,7 +958,7 @@ export async function tenantApiFetch<T = unknown>(
         address: String(b.address ?? ''),
         photo_path: b.photoPath ? String(b.photoPath) : '',
         extra_fields:
-          b.extraFields && typeof b.extraFields === 'object' ? b.extraFields : {},
+          b.extraFields && typeof b.extraFields === 'object' ? (b.extraFields as Json) : {},
         status: 'active',
       })
       .select('*')
@@ -1034,7 +1037,7 @@ export async function tenantApiFetch<T = unknown>(
         status: st.status,
         createdAt: st.created_at,
       },
-      invoices: (invoices ?? []).map((i) => ({
+      invoices: ((invoices ?? []) as unknown as Record<string, unknown>[]).map((i) => ({
         id: i.id,
         title: i.title,
         category: i.category,
@@ -1075,21 +1078,21 @@ export async function tenantApiFetch<T = unknown>(
   if (pathname.match(/^\/students\/[^/]+$/) && method === 'PATCH') {
     const id = pathname.split('/')[2];
     const b = parseBody(options);
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['students']['Update'] = {};
     if (b.name !== undefined) updates.full_name = String(b.name);
     if (b.roll !== undefined) updates.roll_number = String(b.roll);
     if (b.classId !== undefined) updates.class_id = String(b.classId);
     if (b.sectionId !== undefined) updates.section_id = b.sectionId ? String(b.sectionId) : null;
     if (b.department !== undefined) updates.academic_group = String(b.department);
-    if (b.gender !== undefined) updates.gender = String(b.gender);
+    if (b.gender !== undefined) updates.gender = String(b.gender) as Tables['students']['Row']['gender'];
     if (b.dateOfBirth !== undefined) updates.date_of_birth = b.dateOfBirth ? String(b.dateOfBirth) : null;
     if (b.phone !== undefined) updates.phone = String(b.phone);
     if (b.guardianName !== undefined) updates.father_name = String(b.guardianName);
     if (b.motherName !== undefined) updates.mother_name = String(b.motherName);
     if (b.guardianPhone !== undefined) updates.guardian_phone = String(b.guardianPhone);
     if (b.address !== undefined) updates.address = String(b.address);
-    if (b.extraFields !== undefined && typeof b.extraFields === 'object') updates.extra_fields = b.extraFields;
-    if (b.status !== undefined) updates.status = String(b.status);
+    if (b.extraFields !== undefined && typeof b.extraFields === 'object') updates.extra_fields = b.extraFields as Json;
+    if (b.status !== undefined) updates.status = String(b.status) as Tables['students']['Row']['status'];
 
     const { data, error } = await supabase
       .from('students')
@@ -1126,23 +1129,24 @@ export async function tenantApiFetch<T = unknown>(
     for (const sub of subRows ?? []) subCountMap.set(sub.class_id, (subCountMap.get(sub.class_id) ?? 0) + 1);
 
     const secMap = new Map<string, { id: string; name: string; roomNumber: string }[]>();
-    for (const sec of secRows ?? []) {
-      const list = secMap.get(sec.class_id) ?? [];
-      list.push({ id: sec.id, name: sec.name, roomNumber: sec.room_number });
-      secMap.set(sec.class_id, list);
+    for (const sec of (secRows ?? []) as unknown as Record<string, unknown>[]) {
+      const cid = String(sec.class_id);
+      const list = secMap.get(cid) ?? [];
+      list.push({ id: String(sec.id), name: String(sec.name), roomNumber: String(sec.room_number ?? '') });
+      secMap.set(cid, list);
     }
 
     return {
-      classes: (clsRows ?? []).map((c) => ({
-        id: c.id,
+      classes: ((clsRows ?? []) as unknown as Record<string, unknown>[]).map((c) => ({
+        id: String(c.id),
         name: c.name,
         category: c.category,
         sortOrder: c.sort_order,
         monthlyFee: String(c.monthly_fee),
         capacity: c.capacity,
-        studentCount: countMap.get(c.id) ?? 0,
-        subjectCount: subCountMap.get(c.id) ?? 0,
-        sections: secMap.get(c.id) ?? [],
+        studentCount: countMap.get(String(c.id)) ?? 0,
+        subjectCount: subCountMap.get(String(c.id)) ?? 0,
+        sections: secMap.get(String(c.id)) ?? [],
       })),
     } as T;
   }
@@ -1158,7 +1162,7 @@ export async function tenantApiFetch<T = unknown>(
         monthly_fee: Number(b.monthlyFee ?? 1500),
         capacity: Number(b.capacity ?? 60),
         sort_order: 99,
-      })
+      } as unknown as Tables['classes']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -1168,7 +1172,7 @@ export async function tenantApiFetch<T = unknown>(
       class_id: created.id,
       name: String(b.defaultSection ?? 'A'),
       room_number: 'Room 101',
-    });
+    } as unknown as Tables['sections']['Insert']);
     return { class: created } as T;
   }
 
@@ -1182,7 +1186,7 @@ export async function tenantApiFetch<T = unknown>(
     if (b.capacity !== undefined) updates.capacity = Math.max(1, Number(b.capacity) || 60);
     const { data, error } = await supabase
       .from('classes')
-      .update(updates)
+      .update(updates as unknown as Tables['classes']['Update'])
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
@@ -1207,7 +1211,7 @@ export async function tenantApiFetch<T = unknown>(
         class_id: String(b.classId ?? ''),
         name: String(b.name ?? '').trim(),
         room_number: String(b.roomNumber ?? 'Room 101'),
-      })
+      } as unknown as Tables['sections']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -1337,7 +1341,7 @@ export async function tenantApiFetch<T = unknown>(
   if (pathname.startsWith('/academics/subjects/') && method === 'PATCH') {
     const id = pathname.replace('/academics/subjects/', '');
     const b = parseBody(options);
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['subjects']['Update'] = {};
     if (b.code !== undefined) updates.code = String(b.code).trim();
     if (b.name !== undefined) updates.name = String(b.name).trim();
     if (b.isCompulsory !== undefined) updates.is_compulsory = Boolean(b.isCompulsory);
@@ -1371,7 +1375,7 @@ export async function tenantApiFetch<T = unknown>(
       .order('start_date', { ascending: false });
     if (error) throw new Error(error.message);
     return {
-      years: (data ?? []).map((y) => ({
+      years: ((data ?? []) as unknown as Record<string, unknown>[]).map((y) => ({
         id: y.id,
         name: y.name,
         startDate: y.start_date,
@@ -1422,7 +1426,7 @@ export async function tenantApiFetch<T = unknown>(
 
     const { data, error } = await supabase
       .from('academic_years')
-      .update(updates)
+      .update(updates as unknown as Tables['academic_years']['Update'])
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
@@ -1464,7 +1468,7 @@ export async function tenantApiFetch<T = unknown>(
         name: scale?.name ?? 'Standard GPA Scale',
         rules: (Array.isArray(scale?.rules) ? scale.rules : DEFAULT_GRADING_RULES) as GradingRule[],
       },
-      marksheetConfig: (settingsRow?.marksheet_config as Record<string, unknown>) ?? {
+      marksheetConfig: ((settingsRow as unknown as Record<string, unknown> | null)?.marksheet_config as Record<string, unknown>) ?? {
         showPhoto: true,
         showPosition: true,
         headTeacherTitle: 'Principal / Head Teacher',
@@ -1511,7 +1515,7 @@ export async function tenantApiFetch<T = unknown>(
           {
             institution_id: instId,
             marksheet_config: b.marksheetConfig,
-          },
+          } as unknown as Tables['institution_settings']['Insert'],
           { onConflict: 'institution_id' }
         );
       if (error) throw new Error(error.message);
@@ -1627,7 +1631,7 @@ export async function tenantApiFetch<T = unknown>(
 
     const { data: updated, error } = await supabase
       .from('admissions')
-      .update({ status: newStatus })
+      .update({ status: newStatus as Tables['admissions']['Row']['status'] })
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
@@ -1689,7 +1693,7 @@ export async function tenantApiFetch<T = unknown>(
           class_id: targetClassId,
           section_id: matchedSec?.id ?? null,
           academic_group: String(b.department || meta.academicGroup || 'General'),
-          gender: existing.gender || 'Male',
+          gender: (existing.gender || 'Male') as Tables['students']['Row']['gender'],
           date_of_birth: dobValid,
           phone: meta.studentPhone || existing.guardian_phone,
           father_name: existing.guardian_name,
@@ -1717,7 +1721,7 @@ export async function tenantApiFetch<T = unknown>(
           amount: feeAmt,
           paid_amount: 0,
           status: 'unpaid',
-        });
+        } as unknown as Tables['fee_records']['Insert']);
       }
     }
 
@@ -1864,7 +1868,7 @@ export async function tenantApiFetch<T = unknown>(
     const { data, error } = await supabase.from('teachers').select('*').eq('institution_id', instId).order('employee_code');
     if (error) throw new Error(error.message);
     return {
-      teachers: (data ?? []).map((t) => ({
+      teachers: ((data ?? []) as unknown as Record<string, unknown>[]).map((t) => ({
         id: t.id,
         employeeCode: t.employee_code,
         name: t.full_name,
@@ -1895,7 +1899,7 @@ export async function tenantApiFetch<T = unknown>(
         email: String(b.email ?? ''),
         qualification: String(b.qualification ?? 'M.A. / M.Sc.'),
         salary: Number(b.salary ?? 22000),
-      })
+      } as unknown as Tables['teachers']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -1916,7 +1920,7 @@ export async function tenantApiFetch<T = unknown>(
     if (b.status !== undefined) updates.status = String(b.status);
     const { data, error } = await supabase
       .from('teachers')
-      .update(updates)
+      .update(updates as unknown as Tables['teachers']['Update'])
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
@@ -1936,7 +1940,7 @@ export async function tenantApiFetch<T = unknown>(
     const { data, error } = await supabase.from('staff').select('*').eq('institution_id', instId).order('employee_code');
     if (error) throw new Error(error.message);
     return {
-      staff: (data ?? []).map((s) => ({
+      staff: ((data ?? []) as unknown as Record<string, unknown>[]).map((s) => ({
         id: s.id,
         employeeCode: s.employee_code,
         name: s.full_name,
@@ -1964,7 +1968,7 @@ export async function tenantApiFetch<T = unknown>(
         phone: String(b.phone ?? ''),
         salary: Number(b.salary ?? 14000),
         shift: String(b.shift ?? 'Morning (8AM - 4PM)'),
-      })
+      } as unknown as Tables['staff']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -1984,7 +1988,7 @@ export async function tenantApiFetch<T = unknown>(
     if (b.status !== undefined) updates.status = String(b.status);
     const { data, error } = await supabase
       .from('staff')
-      .update(updates)
+      .update(updates as unknown as Tables['staff']['Update'])
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
@@ -2048,14 +2052,14 @@ export async function tenantApiFetch<T = unknown>(
   if (pathname.startsWith('/academics/assignments/') && method === 'PATCH') {
     const id = pathname.replace('/academics/assignments/', '');
     const b = parseBody(options);
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['assignments']['Update'] = {};
     if (b.title !== undefined) updates.title = String(b.title);
     if (b.classId !== undefined) updates.class_id = String(b.classId);
     if (b.subject !== undefined) updates.subject_name = String(b.subject);
     if (b.teacherName !== undefined) updates.teacher_name = String(b.teacherName);
     if (b.dueDate !== undefined) updates.due_date = String(b.dueDate);
     if (b.description !== undefined) updates.description = String(b.description);
-    if (b.status !== undefined) updates.status = String(b.status);
+    if (b.status !== undefined) updates.status = String(b.status) as Tables['assignments']['Row']['status'];
     const { data, error } = await supabase
       .from('assignments')
       .update(updates)
@@ -2130,13 +2134,14 @@ export async function tenantApiFetch<T = unknown>(
     if (exErr) throw new Error(exErr.message);
 
     const existingMap = new Map((existingRows ?? []).map((r) => [String(r.student_id), String(r.id)]));
-    const toInsert: Record<string, unknown>[] = [];
-    const toUpdate: { id: string; status: string }[] = [];
+    const toInsert: Tables['attendance']['Insert'][] = [];
+    const toUpdate: { id: string; status: Tables['attendance']['Row']['status'] }[] = [];
 
     for (const entry of entries) {
       const existingId = existingMap.get(entry.studentId);
+      const entryStatus = entry.status as Tables['attendance']['Row']['status'];
       if (existingId) {
-        toUpdate.push({ id: existingId, status: entry.status });
+        toUpdate.push({ id: existingId, status: entryStatus });
       } else {
         toInsert.push({
           institution_id: instId,
@@ -2145,7 +2150,7 @@ export async function tenantApiFetch<T = unknown>(
           student_id: entry.studentId,
           class_id: classId || null,
           section_id: sectionId,
-          status: entry.status,
+          status: entryStatus,
           marked_by: session.user.id,
         });
       }
@@ -2256,7 +2261,7 @@ export async function tenantApiFetch<T = unknown>(
   if (pathname.match(/^\/academics\/exams\/[^/]+$/) && method === 'PATCH') {
     const examId = pathname.split('/')[3];
     const b = parseBody(options);
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['examinations']['Update'] = {};
     if (b.title !== undefined) updates.name = String(b.title);
     if (b.startDate !== undefined) updates.start_date = String(b.startDate);
     if (b.endDate !== undefined) updates.end_date = String(b.endDate);
@@ -2794,7 +2799,7 @@ export async function tenantApiFetch<T = unknown>(
         amount: dueAmount,
         paid_amount: 0,
         status: 'unpaid',
-      })
+      } as unknown as Tables['fee_records']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -2810,11 +2815,11 @@ export async function tenantApiFetch<T = unknown>(
       .eq('institution_id', instId)
       .order('created_at', { ascending: false })
       .limit(200);
-    if (statusFilter !== 'all') req = req.eq('status', statusFilter);
+    if (statusFilter !== 'all') req = req.eq('status', statusFilter as Tables['fee_records']['Row']['status']);
     const { data, error } = await req;
     if (error) throw new Error(error.message);
 
-    const invoices = (data ?? [])
+    const invoices = ((data ?? []) as unknown as Record<string, unknown>[])
       .map((r: Record<string, unknown>) => {
         const st = (Array.isArray(r.students) ? r.students[0] : r.students) as Record<string, unknown> | null;
         const cls = st ? ((Array.isArray(st.classes) ? st.classes[0] : st.classes) as Record<string, unknown> | null) : null;
@@ -2880,7 +2885,9 @@ export async function tenantApiFetch<T = unknown>(
         status: 'unpaid',
         due_date: dueDate,
       }));
-      const { error: insErr } = await supabase.from('fee_records').insert(rows);
+      const { error: insErr } = await supabase
+        .from('fee_records')
+        .insert(rows as unknown as Tables['fee_records']['Insert'][]);
       if (insErr) throw new Error(insErr.message);
       return { createdCount: rows.length } as T;
     }
@@ -2899,7 +2906,7 @@ export async function tenantApiFetch<T = unknown>(
         paid_amount: 0,
         status: 'unpaid',
         due_date: dueDate,
-      })
+      } as unknown as Tables['fee_records']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -2925,7 +2932,7 @@ export async function tenantApiFetch<T = unknown>(
         .from('fee_records')
         .select('student_id')
         .eq('institution_id', instId)
-        .eq('category', 'tuition')
+        .eq('category' as 'fee_type', 'tuition')
         .eq('billing_month', billingMonth),
     ]);
     if (stErr) throw new Error(stErr.message);
@@ -2961,7 +2968,9 @@ export async function tenantApiFetch<T = unknown>(
     }
 
     if (inserts.length > 0) {
-      const { error: insErr } = await supabase.from('fee_records').insert(inserts);
+      const { error: insErr } = await supabase
+        .from('fee_records')
+        .insert(inserts as unknown as Tables['fee_records']['Insert'][]);
       if (insErr) throw new Error(insErr.message);
     }
 
@@ -3063,7 +3072,7 @@ export async function tenantApiFetch<T = unknown>(
         student_id: studentId,
         fee_record_id: primaryInvoiceId,
         amount: payAmount,
-        method: methodName,
+        method: methodName as Tables['student_fee_payments']['Row']['method'],
         collected_by_name: collectorName,
         collected_by: session.user.id,
         notes,
@@ -3119,7 +3128,7 @@ export async function tenantApiFetch<T = unknown>(
       .insert({
         institution_id: instId,
         title: String(b.title ?? ''),
-        category: String(b.category ?? 'other'),
+        category: String(b.category ?? 'other') as Tables['expenses']['Row']['category'],
         amount: Number(b.amount ?? 0),
         paid_to: String(b.paidTo ?? ''),
         method: String(b.method ?? 'cash'),
@@ -3136,9 +3145,9 @@ export async function tenantApiFetch<T = unknown>(
   if (pathname.startsWith('/finance/expenses/') && method === 'PATCH') {
     const id = pathname.replace('/finance/expenses/', '');
     const b = parseBody(options);
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['expenses']['Update'] = {};
     if (b.title !== undefined) updates.title = String(b.title);
-    if (b.category !== undefined) updates.category = String(b.category);
+    if (b.category !== undefined) updates.category = String(b.category) as Tables['expenses']['Row']['category'];
     if (b.amount !== undefined) updates.amount = Math.max(0.01, Number(b.amount) || 0);
     if (b.paidTo !== undefined) updates.paid_to = String(b.paidTo);
     if (b.method !== undefined) updates.method = String(b.method);
@@ -3239,7 +3248,7 @@ export async function tenantApiFetch<T = unknown>(
           phone: String(row.phone ?? '').trim(),
           guardian_phone: String(row.guardianPhone ?? '').trim(),
           address: String(row.address ?? '').trim(),
-          status: String(row.status ?? 'active'),
+          status: String(row.status ?? 'active') as Tables['students']['Row']['status'],
         })
         .select('id, student_code, full_name, roll_number')
         .single();
@@ -3456,12 +3465,12 @@ export async function tenantApiFetch<T = unknown>(
       .insert({
         institution_id: instId,
         student_id: studentId,
-        certificate_type: certificateType,
+        certificate_type: certificateType as Tables['certificates']['Row']['certificate_type'],
         serial_no: certNo,
         issued_date: String(b.issuedOn ?? getLocalTodayIso()),
         payload: { remarks: String(b.remarks ?? '').trim() },
         issued_by: session.user.id,
-      })
+      } as unknown as Tables['certificates']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -3531,12 +3540,12 @@ export async function tenantApiFetch<T = unknown>(
         institution_id: instId,
         recipient_type: 'student',
         recipient_id: b.studentId ? String(b.studentId) : null,
-        channel: String(b.channel ?? 'whatsapp'),
+        channel: String(b.channel ?? 'whatsapp') as Tables['communication_logs']['Row']['channel'],
         recipient_phone: String(b.recipientPhone ?? ''),
         message: String(b.message ?? ''),
         status: 'initiated',
         sent_by: session.user.id,
-      })
+      } as unknown as Tables['communication_logs']['Insert'])
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -3547,9 +3556,9 @@ export async function tenantApiFetch<T = unknown>(
   if (pathname.startsWith('/members/') && pathname.endsWith('/permissions') && method === 'PATCH') {
     const memberId = pathname.replace('/members/', '').replace('/permissions', '');
     const b = parseBody(options);
-    const updates: Record<string, unknown> = {};
-    if (b.permissions && typeof b.permissions === 'object') updates.permissions = b.permissions;
-    if (b.role) updates.role = String(b.role);
+    const updates: Tables['institution_members']['Update'] = {};
+    if (b.permissions && typeof b.permissions === 'object') updates.permissions = b.permissions as Record<string, boolean>;
+    if (b.role) updates.role = String(b.role) as Tables['institution_members']['Row']['role'];
     const { data, error } = await supabase
       .from('institution_members')
       .update(updates)

@@ -33,6 +33,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
+import type { Database } from '@/lib/supabase/database.types';
 import {
   getMyMemberships,
   getMyProfile,
@@ -366,21 +367,21 @@ export default function SuperAdminPage() {
       });
     }
 
-    const hydrated = ((instRows ?? []) as InstitutionRow[]).map((inst) => ({
+    const hydrated = ((instRows ?? []) as unknown as InstitutionRow[]).map((inst) => ({
       ...inst,
       studentCount: stCountMap.get(inst.id) ?? 0,
       activeSub: subMap.get(inst.id) ?? null,
     }));
 
     const loadedProfiles = (profileRows ?? []) as ProfileRow[];
-    const loadedPayments = (payRows ?? []) as PaymentRow[];
+    const loadedPayments = (payRows ?? []) as unknown as PaymentRow[];
 
     setInstitutions(hydrated);
-    setPlans((planRows ?? []) as PlanRow[]);
+    setPlans((planRows ?? []) as unknown as PlanRow[]);
     setPayments(loadedPayments);
     setProfiles(loadedProfiles);
     setAllStudents((studentRows ?? []) as SuperStudentRow[]);
-    setAuditLogs((logRows ?? []) as AuditLogRow[]);
+    setAuditLogs((logRows ?? []) as unknown as AuditLogRow[]);
 
     setStats({
       totalInstitutions: hydrated.length,
@@ -541,7 +542,7 @@ export default function SuperAdminPage() {
       if (editingTenant) {
         const { error } = await supabase
           .from('institutions')
-          .update(payload)
+          .update(payload as unknown as Database['public']['Tables']['institutions']['Update'])
           .eq('id', editingTenant.id);
         if (error) throw new Error(error.message);
 
@@ -553,7 +554,7 @@ export default function SuperAdminPage() {
           target_table: 'institutions',
           target_id: editingTenant.id,
           metadata: { slug: cleanSlug, status: formStatus },
-        });
+        } as unknown as Database['public']['Tables']['audit_logs']['Insert']);
         setBanner({ text: `Updated ${formName.trim()} (/${cleanSlug}).`, type: 'ok' });
       } else {
         const { data: created, error } = await supabase
@@ -561,7 +562,7 @@ export default function SuperAdminPage() {
           .insert({
             ...payload,
             created_by: session?.user.id ?? null,
-          })
+          } as unknown as Database['public']['Tables']['institutions']['Insert'])
           .select('*')
           .single();
         if (error) throw new Error(error.message);
@@ -610,7 +611,7 @@ export default function SuperAdminPage() {
           target_table: 'institutions',
           target_id: created.id,
           metadata: { slug: cleanSlug, name: formName.trim() },
-        });
+        } as unknown as Database['public']['Tables']['audit_logs']['Insert']);
 
         setBanner({
           text: `School website live at /${cleanSlug} and /${cleanSlug}/school!${adminNote}`,
@@ -640,7 +641,7 @@ export default function SuperAdminPage() {
         status: nextStatus,
         approved_by: nextStatus === 'active' ? session?.user.id ?? null : inst.status === 'active' ? undefined : null,
         approved_at: nextStatus === 'active' ? new Date().toISOString() : undefined,
-      })
+      } as unknown as Database['public']['Tables']['institutions']['Update'])
       .eq('id', inst.id);
     if (error) {
       setBanner({ text: error.message, type: 'err' });
@@ -655,7 +656,7 @@ export default function SuperAdminPage() {
       target_table: 'institutions',
       target_id: inst.id,
       metadata: { previous_status: inst.status, next_status: nextStatus },
-    });
+    } as unknown as Database['public']['Tables']['audit_logs']['Insert']);
 
     setBanner({ text: `${inst.name} is now ${nextStatus}.`, type: 'ok' });
     await loadData();
@@ -686,7 +687,7 @@ export default function SuperAdminPage() {
       const { error } = await supabase.from('subscriptions').insert({
         institution_id: subTarget.id,
         plan_id: subPlanId || plans[0]?.id,
-        status: subStatus,
+        status: subStatus as Database['public']['Tables']['subscriptions']['Row']['status'],
         expires_at: expires.toISOString(),
       });
       if (error) throw new Error(error.message);
@@ -695,7 +696,7 @@ export default function SuperAdminPage() {
       if (chosenPlan) {
         await supabase
           .from('institutions')
-          .update({ desired_plan_code: chosenPlan.code })
+          .update({ desired_plan_code: chosenPlan.code } as unknown as Database['public']['Tables']['institutions']['Update'])
           .eq('id', subTarget.id);
       }
 
@@ -729,12 +730,14 @@ export default function SuperAdminPage() {
       if (editingPlan) {
         const { error } = await supabase
           .from('subscription_plans')
-          .update(payload)
+          .update(payload as unknown as Database['public']['Tables']['subscription_plans']['Update'])
           .eq('id', editingPlan.id);
         if (error) throw new Error(error.message);
         setBanner({ text: `Updated plan "${payload.name}".`, type: 'ok' });
       } else {
-        const { error } = await supabase.from('subscription_plans').insert(payload);
+        const { error } = await supabase
+          .from('subscription_plans')
+          .insert(payload as unknown as Database['public']['Tables']['subscription_plans']['Insert']);
         if (error) throw new Error(error.message);
         setBanner({ text: `Created plan "${payload.name}".`, type: 'ok' });
       }
@@ -783,7 +786,7 @@ export default function SuperAdminPage() {
       setBanner({ text: error.message, type: 'err' });
       setTeamMembers([]);
     } else {
-      setTeamMembers((data ?? []) as MemberRow[]);
+      setTeamMembers((data ?? []) as unknown as MemberRow[]);
     }
     setTeamLoading(false);
   }

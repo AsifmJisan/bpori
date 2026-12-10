@@ -85,7 +85,7 @@ export default function TeachersPage() {
         setMembers([]);
         errors.push(memResult.error.message);
       } else if (Array.isArray(memResult.data)) {
-        setMembers(memResult.data as PortalMember[]);
+        setMembers(memResult.data as unknown as PortalMember[]);
       } else {
         setMembers([]);
       }
