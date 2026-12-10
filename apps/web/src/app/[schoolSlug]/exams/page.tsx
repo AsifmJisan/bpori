@@ -28,6 +28,7 @@ import {
   tenantHref,
   type GradingRule,
 } from '@/lib/tenant/api';
+import { escapeHtml } from '@/lib/utils/escapeHtml';
 
 interface ExamItem {
   id: string;
@@ -1101,19 +1102,19 @@ export default function ExamsPage() {
                                     : row.gpaSum / Math.max(1, row.subjects.length);
                                   return `<tr>
                                     <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;">#${idx + 1}</td>
-                                    <td style="padding:8px;border:1px solid #cbd5e1;">${row.studentName}</td>
-                                    <td style="padding:8px;border:1px solid #cbd5e1;">${row.className}</td>
-                                    <td style="padding:8px;border:1px solid #cbd5e1;">${row.roll || '—'}</td>
-                                    <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;">${row.totalObtained}/${row.totalFull}</td>
-                                    <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;">${avgGpa.toFixed(2)}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;">${escapeHtml(row.studentName)}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;">${escapeHtml(row.className)}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;">${escapeHtml(row.roll || '—')}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;">${escapeHtml(row.totalObtained)}/${escapeHtml(row.totalFull)}</td>
+                                    <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;">${escapeHtml(avgGpa.toFixed(2))}</td>
                                     <td style="padding:8px;border:1px solid #cbd5e1;font-weight:700;color:${row.hasFail ? '#be123c' : '#047857'};">${row.hasFail ? 'Failed' : 'Passed'}</td>
                                   </tr>`;
                                 })
                                 .join('');
-                              win.document.write(`<!doctype html><html><head><title>Merit List — ${activeExam?.title ?? 'Exam'}</title></head>
+                              win.document.write(`<!doctype html><html><head><title>Merit List — ${escapeHtml(activeExam?.title ?? 'Exam')}</title></head>
                                 <body style="font-family:system-ui,sans-serif;padding:24px;color:#0f172a;">
-                                  <h1 style="margin:0;font-size:20px;">${school?.schoolName ?? 'Bpori Institution'}</h1>
-                                  <p style="margin:4px 0 16px;font-size:13px;color:#475569;">Official Merit List · ${activeExam?.title ?? ''} (${activeExam?.term ?? ''})</p>
+                                  <h1 style="margin:0;font-size:20px;">${escapeHtml(school?.schoolName ?? 'Bpori Institution')}</h1>
+                                  <p style="margin:4px 0 16px;font-size:13px;color:#475569;">Official Merit List · ${escapeHtml(activeExam?.title ?? '')} (${escapeHtml(activeExam?.term ?? '')})</p>
                                   <table style="width:100%;border-collapse:collapse;font-size:12px;">
                                     <thead>
                                       <tr style="background:#f1f5f9;text-align:left;">

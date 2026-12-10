@@ -6,6 +6,7 @@ import { Award, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { useTenant } from '@/lib/tenant/context';
 import { getLocalTodayIso, tenantApiFetch, formatDateShort } from '@/lib/tenant/api';
+import { escapeHtml } from '@/lib/utils/escapeHtml';
 
 type CertificateType = 'testimonial' | 'transfer' | 'character' | 'study' | 'completion';
 
@@ -147,21 +148,21 @@ export default function CertificatesPage() {
     const body = certificateBodyText(cert, schoolName);
     win.document.write(`<!doctype html>
 <html>
-<head><title>${title} — ${cert.certificateNo}</title></head>
+<head><title>${escapeHtml(title)} — ${escapeHtml(cert.certificateNo)}</title></head>
 <body style="font-family:Georgia,serif;background:#f8fafc;padding:32px;color:#0f172a;">
   <div style="max-width:780px;margin:0 auto;background:#fff;border:6px double #1e3a8a;padding:42px;position:relative;">
     <div style="text-align:center;border-bottom:2px solid #cbd5e1;padding-bottom:18px;margin-bottom:24px;">
-      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#1e40af;font-weight:700;">${school?.tagline || 'Official Academic Document'}</div>
-      <h1 style="margin:6px 0 4px;font-size:28px;color:#0f172a;">${schoolName}</h1>
-      <div style="font-size:12px;color:#475569;">${school?.address || ''} ${school?.phone ? '· ' + school.phone : ''}</div>
-      <div style="display:inline-block;margin-top:14px;padding:6px 18px;background:#0f172a;color:#fff;font-size:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${title}</div>
+      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#1e40af;font-weight:700;">${escapeHtml(school?.tagline || 'Official Academic Document')}</div>
+      <h1 style="margin:6px 0 4px;font-size:28px;color:#0f172a;">${escapeHtml(schoolName)}</h1>
+      <div style="font-size:12px;color:#475569;">${escapeHtml(school?.address || '')} ${school?.phone ? '· ' + escapeHtml(school.phone) : ''}</div>
+      <div style="display:inline-block;margin-top:14px;padding:6px 18px;background:#0f172a;color:#fff;font-size:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">${escapeHtml(title)}</div>
     </div>
     <div style="display:flex;justify-content:space-between;font-family:system-ui,sans-serif;font-size:12px;color:#334155;margin-bottom:24px;">
-      <div><strong>Certificate No:</strong> ${cert.certificateNo}</div>
-      <div><strong>Issue Date:</strong> ${formatDateShort(cert.issuedOn)}</div>
+      <div><strong>Certificate No:</strong> ${escapeHtml(cert.certificateNo)}</div>
+      <div><strong>Issue Date:</strong> ${escapeHtml(formatDateShort(cert.issuedOn))}</div>
     </div>
-    <p style="font-size:16px;line-height:1.9;text-align:justify;margin:0 0 22px;">${body}</p>
-    ${cert.remarks ? `<p style="font-family:system-ui,sans-serif;font-size:13px;color:#475569;background:#f8fafc;padding:10px 14px;border-left:3px solid #1e40af;"><strong>Remarks:</strong> ${cert.remarks}</p>` : ''}
+    <p style="font-size:16px;line-height:1.9;text-align:justify;margin:0 0 22px;">${escapeHtml(body)}</p>
+    ${cert.remarks ? `<p style="font-family:system-ui,sans-serif;font-size:13px;color:#475569;background:#f8fafc;padding:10px 14px;border-left:3px solid #1e40af;"><strong>Remarks:</strong> ${escapeHtml(cert.remarks)}</p>` : ''}
     <div style="display:flex;justify-content:space-between;margin-top:56px;font-family:system-ui,sans-serif;font-size:12px;color:#334155;">
       <div style="text-align:center;width:200px;border-top:1px solid #64748b;padding-top:6px;">Prepared By</div>
       <div style="text-align:center;width:220px;border-top:1px solid #64748b;padding-top:6px;">Principal / Head Teacher</div>
