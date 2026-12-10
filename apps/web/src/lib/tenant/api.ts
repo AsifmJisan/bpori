@@ -3208,10 +3208,14 @@ export async function tenantApiFetch<T = unknown>(
       .maybeSingle();
 
     const created: Record<string, unknown>[] = [];
+    let skipped = 0;
     for (const row of rows) {
       const fullName = String(row.fullName ?? '').trim();
       const classId = String(row.classId ?? '').trim();
-      if (!fullName || !classId) continue;
+      if (!fullName || !classId) {
+        skipped += 1;
+        continue;
+      }
 
       const code = `STU-${new Date().getFullYear().toString().slice(-2)}-${Math.floor(10000 + Math.random() * 89999)}`;
       const { data: stu, error: stuErr } = await supabase
@@ -3223,7 +3227,7 @@ export async function tenantApiFetch<T = unknown>(
           class_id: classId,
           section_id: row.sectionId ? String(row.sectionId) : null,
           academic_year_id: ay?.id ?? null,
-          roll_number: row.rollNumber ? String(row.rollNumber).trim() : null,
+          roll_number: row.rollNumber ? String(row.rollNumber).trim() : '',
           academic_group: String(row.academicGroup ?? row.department ?? 'General').trim() || 'General',
           gender: String(row.gender ?? 'male').toLowerCase(),
           phone: String(row.phone ?? '').trim(),
@@ -3240,24 +3244,22 @@ export async function tenantApiFetch<T = unknown>(
           .from('guardians')
           .insert({
             institution_id: instId,
-            full_name: String(row.guardianName ?? `${fullName}'s Guardian`).trim(),
+            full_name: String(row.guardianName ?? `${fullName}'s Guardian`).trim() || `${fullName}'s Guardian`,
             phone: String(row.guardianPhone ?? '').trim(),
           })
           .select('id')
           .single();
         if (g?.id) {
-          await supabase.from('student_guardians').insert({
-            institution_id: instId,
-            student_id: stu.id,
-            guardian_id: g.id,
-            relationship: 'guardian',
-            is_primary: true,
-          });
+          await supabase
+            .from('students')
+            .update({ guardian_id: g.id })
+            .eq('id', stu.id)
+            .eq('institution_id', instId);
         }
       }
       if (stu) created.push(stu);
     }
-    return { count: created.length, students: created } as T;
+    return { count: created.length, skipped, students: created } as T;
   }
 
   // ---------------- MERIT LIST & EXAM RESULTS ----------------
