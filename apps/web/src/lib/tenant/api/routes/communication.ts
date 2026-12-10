@@ -63,7 +63,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         message: String(b.message ?? ''),
         status: 'initiated',
         sent_by: session.user.id,
-      } as unknown as Tables['communication_logs']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);

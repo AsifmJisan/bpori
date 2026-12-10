@@ -83,7 +83,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         amount: dueAmount,
         paid_amount: 0,
         status: 'unpaid',
-      } as unknown as Tables['fee_records']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -103,7 +103,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     const { data, error } = await reqQuery;
     if (error) throw new Error(error.message);
 
-    const invoices = ((data ?? []) as unknown as Record<string, unknown>[])
+    const invoices = (data ?? [])
       .map((r: Record<string, unknown>) => {
         const st = (Array.isArray(r.students) ? r.students[0] : r.students) as Record<string, unknown> | null;
         const cls = st ? ((Array.isArray(st.classes) ? st.classes[0] : st.classes) as Record<string, unknown> | null) : null;
@@ -170,7 +170,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
       }));
       const { error: insErr } = await supabase
         .from('fee_records')
-        .insert(rows as unknown as Tables['fee_records']['Insert'][]);
+        .insert(rows);
       if (insErr) throw new Error(insErr.message);
       return { createdCount: rows.length };
     }
@@ -189,7 +189,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         paid_amount: 0,
         status: 'unpaid',
         due_date: dueDate,
-      } as unknown as Tables['fee_records']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -214,14 +214,14 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         .from('fee_records')
         .select('student_id')
         .eq('institution_id', instId)
-        .eq('category' as 'fee_type', 'tuition')
+        .eq('category', 'tuition')
         .eq('billing_month', billingMonth),
     ]);
     if (stErr) throw new Error(stErr.message);
     if (exErr) throw new Error(exErr.message);
 
     const alreadyBilled = new Set((existingRows ?? []).map((r) => String(r.student_id)));
-    const inserts: Record<string, unknown>[] = [];
+    const inserts: Tables['fee_records']['Insert'][] = [];
     let skippedCount = 0;
 
     for (const st of (stRows ?? []) as Record<string, unknown>[]) {
@@ -252,7 +252,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     if (inserts.length > 0) {
       const { error: insErr } = await supabase
         .from('fee_records')
-        .insert(inserts as unknown as Tables['fee_records']['Insert'][]);
+        .insert(inserts);
       if (insErr) throw new Error(insErr.message);
     }
 

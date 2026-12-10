@@ -203,7 +203,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
           amount: feeAmt,
           paid_amount: 0,
           status: 'unpaid',
-        } as unknown as Tables['fee_records']['Insert']);
+        });
       }
     }
 

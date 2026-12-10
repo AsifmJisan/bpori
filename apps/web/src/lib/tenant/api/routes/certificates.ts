@@ -1,3 +1,4 @@
+import type { Json } from '@/lib/supabase/database.types';
 import { generateCode } from '@/lib/utils/ids';
 import { getLocalTodayIso } from '../format';
 import type { RouteContext, RouteRequest, Tables } from '../types';
@@ -59,9 +60,9 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         certificate_type: certificateType as Tables['certificates']['Row']['certificate_type'],
         serial_no: certNo,
         issued_date: String(b.issuedOn ?? getLocalTodayIso()),
-        payload: { remarks: String(b.remarks ?? '').trim() },
+        payload: { remarks: String(b.remarks ?? '').trim() } as Json,
         issued_by: session.user.id,
-      } as unknown as Tables['certificates']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);

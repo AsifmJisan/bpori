@@ -137,7 +137,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
       .order('published_at', { ascending: false });
     if (error) throw new Error(error.message);
     return {
-      notices: ((data ?? []) as unknown as Record<string, unknown>[]).map((n) => ({
+      notices: (data ?? []).map((n) => ({
         id: n.id,
         title: n.title,
         content: n.content,
@@ -160,7 +160,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         category: mappedCat,
         is_published: true,
         published_by: session.user.id,
-      } as unknown as Tables['notices']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -235,11 +235,11 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         totalDue,
         thisMonthPaid,
       },
-      classStats: ((classRows ?? []) as unknown as Record<string, unknown>[]).map((c) => ({
-        id: String(c.id),
+      classStats: (classRows ?? []).map((c) => ({
+        id: c.id,
         name: c.name,
         category: c.category,
-        studentCount: classCountMap.get(String(c.id)) ?? 0,
+        studentCount: classCountMap.get(c.id) ?? 0,
         monthlyFee: String(c.monthly_fee),
       })),
       recentPayments: (recentPayRows ?? []).map((p: Record<string, unknown>) => {
@@ -264,7 +264,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         startDate: e.start_date ?? '',
         status: e.is_published ? 'completed' : 'upcoming',
       })),
-      latestNotices: ((noticeRows ?? []) as unknown as Record<string, unknown>[]).map((n) => ({
+      latestNotices: (noticeRows ?? []).map((n) => ({
         id: n.id,
         title: n.title,
         content: n.content,

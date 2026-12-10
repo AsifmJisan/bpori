@@ -1,3 +1,4 @@
+import type { Json } from '@/lib/supabase/database.types';
 import { clearTenantCache } from '../auth';
 import { DEFAULT_GRADING_RULES, type GradingRule } from '../format';
 import type { RouteContext, RouteRequest, Tables } from '../types';
@@ -22,24 +23,23 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     for (const sub of subRows ?? []) subCountMap.set(sub.class_id, (subCountMap.get(sub.class_id) ?? 0) + 1);
 
     const secMap = new Map<string, { id: string; name: string; roomNumber: string }[]>();
-    for (const sec of (secRows ?? []) as unknown as Record<string, unknown>[]) {
-      const cid = String(sec.class_id);
-      const list = secMap.get(cid) ?? [];
-      list.push({ id: String(sec.id), name: String(sec.name), roomNumber: String(sec.room_number ?? '') });
-      secMap.set(cid, list);
+    for (const sec of secRows ?? []) {
+      const list = secMap.get(sec.class_id) ?? [];
+      list.push({ id: sec.id, name: sec.name, roomNumber: sec.room_number });
+      secMap.set(sec.class_id, list);
     }
 
     return {
-      classes: ((clsRows ?? []) as unknown as Record<string, unknown>[]).map((c) => ({
-        id: String(c.id),
+      classes: (clsRows ?? []).map((c) => ({
+        id: c.id,
         name: c.name,
         category: c.category,
         sortOrder: c.sort_order,
         monthlyFee: String(c.monthly_fee),
         capacity: c.capacity,
-        studentCount: countMap.get(String(c.id)) ?? 0,
-        subjectCount: subCountMap.get(String(c.id)) ?? 0,
-        sections: secMap.get(String(c.id)) ?? [],
+        studentCount: countMap.get(c.id) ?? 0,
+        subjectCount: subCountMap.get(c.id) ?? 0,
+        sections: secMap.get(c.id) ?? [],
       })),
     };
   }
@@ -54,7 +54,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         monthly_fee: Number(b.monthlyFee ?? 1500),
         capacity: Number(b.capacity ?? 60),
         sort_order: 99,
-      } as unknown as Tables['classes']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -64,20 +64,20 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
       class_id: created.id,
       name: String(b.defaultSection ?? 'A'),
       room_number: 'Room 101',
-    } as unknown as Tables['sections']['Insert']);
+    });
     return { class: created };
   }
 
   if (pathname.startsWith('/academics/classes/') && method === 'PATCH') {
     const id = pathname.replace('/academics/classes/', '');
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['classes']['Update'] = {};
     if (b.name !== undefined) updates.name = String(b.name).trim();
     if (b.category !== undefined) updates.category = String(b.category);
     if (b.monthlyFee !== undefined) updates.monthly_fee = Math.max(0, Number(b.monthlyFee) || 0);
     if (b.capacity !== undefined) updates.capacity = Math.max(1, Number(b.capacity) || 60);
     const { data, error } = await supabase
       .from('classes')
-      .update(updates as unknown as Tables['classes']['Update'])
+      .update(updates)
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
@@ -101,7 +101,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         class_id: String(b.classId ?? ''),
         name: String(b.name ?? '').trim(),
         room_number: String(b.roomNumber ?? 'Room 101'),
-      } as unknown as Tables['sections']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -260,7 +260,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
       .order('start_date', { ascending: false });
     if (error) throw new Error(error.message);
     return {
-      years: ((data ?? []) as unknown as Record<string, unknown>[]).map((y) => ({
+      years: (data ?? []).map((y) => ({
         id: y.id,
         name: y.name,
         startDate: y.start_date,
@@ -300,7 +300,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     if (b.isCurrent === true) {
       await supabase.from('academic_years').update({ is_current: false }).eq('institution_id', instId);
     }
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['academic_years']['Update'] = {};
     if (b.name !== undefined) updates.name = String(b.name).trim();
     if (b.startDate !== undefined) updates.start_date = String(b.startDate);
     if (b.endDate !== undefined) updates.end_date = String(b.endDate);
@@ -309,7 +309,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
 
     const { data, error } = await supabase
       .from('academic_years')
-      .update(updates as unknown as Tables['academic_years']['Update'])
+      .update(updates)
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
@@ -351,7 +351,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         name: scale?.name ?? 'Standard GPA Scale',
         rules: (Array.isArray(scale?.rules) ? scale.rules : DEFAULT_GRADING_RULES) as GradingRule[],
       },
-      marksheetConfig: ((settingsRow as unknown as Record<string, unknown> | null)?.marksheet_config as Record<string, unknown>) ?? {
+      marksheetConfig: (settingsRow?.marksheet_config as Record<string, unknown>) ?? {
         showPhoto: true,
         showPosition: true,
         headTeacherTitle: 'Principal / Head Teacher',
@@ -396,8 +396,8 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         .upsert(
           {
             institution_id: instId,
-            marksheet_config: b.marksheetConfig,
-          } as unknown as Tables['institution_settings']['Insert'],
+            marksheet_config: b.marksheetConfig as Json,
+          },
           { onConflict: 'institution_id' }
         );
       if (error) throw new Error(error.message);

@@ -204,18 +204,7 @@ export async function getMyMemberships(): Promise<InstitutionMembership[]> {
 
   // Fallback for pre-migration environments or legacy rows still in user_memberships
   if (results.length === 0) {
-    const legacyClient = supabase as unknown as {
-      from: (table: string) => {
-        select: (cols: string) => {
-          eq: (col: string, val: string) => {
-            eq: (col: string, val: boolean) => Promise<{
-              data: { role: string; institution_id: string; is_active: boolean }[] | null;
-            }>;
-          };
-        };
-      };
-    };
-    const { data: legacy } = await legacyClient
+    const { data: legacy } = await supabase
       .from('user_memberships')
       .select('role, institution_id, is_active')
       .eq('user_id', session.user.id)

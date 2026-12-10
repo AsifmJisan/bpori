@@ -9,7 +9,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     const { data, error } = await supabase.from('teachers').select('*').eq('institution_id', instId).order('employee_code');
     if (error) throw new Error(error.message);
     return {
-      teachers: ((data ?? []) as unknown as Record<string, unknown>[]).map((t) => ({
+      teachers: (data ?? []).map((t) => ({
         id: t.id,
         employeeCode: t.employee_code,
         name: t.full_name,
@@ -39,7 +39,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         email: String(b.email ?? ''),
         qualification: String(b.qualification ?? 'M.A. / M.Sc.'),
         salary: Number(b.salary ?? 22000),
-      } as unknown as Tables['teachers']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -48,7 +48,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
 
   if (pathname.startsWith('/academics/teachers/') && method === 'PATCH') {
     const id = pathname.replace('/academics/teachers/', '');
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['teachers']['Update'] = {};
     if (b.name !== undefined) updates.full_name = String(b.name);
     if (b.designation !== undefined) updates.designation = String(b.designation);
     if (b.subject !== undefined) updates.primary_subject = String(b.subject);
@@ -59,7 +59,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     if (b.status !== undefined) updates.status = String(b.status);
     const { data, error } = await supabase
       .from('teachers')
-      .update(updates as unknown as Tables['teachers']['Update'])
+      .update(updates)
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
@@ -79,7 +79,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     const { data, error } = await supabase.from('staff').select('*').eq('institution_id', instId).order('employee_code');
     if (error) throw new Error(error.message);
     return {
-      staff: ((data ?? []) as unknown as Record<string, unknown>[]).map((s) => ({
+      staff: (data ?? []).map((s) => ({
         id: s.id,
         employeeCode: s.employee_code,
         name: s.full_name,
@@ -106,7 +106,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         phone: String(b.phone ?? ''),
         salary: Number(b.salary ?? 14000),
         shift: String(b.shift ?? 'Morning (8AM - 4PM)'),
-      } as unknown as Tables['staff']['Insert'])
+      })
       .select('*')
       .single();
     if (error) throw new Error(error.message);
@@ -115,7 +115,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
 
   if (pathname.startsWith('/academics/staff/') && method === 'PATCH') {
     const id = pathname.replace('/academics/staff/', '');
-    const updates: Record<string, unknown> = {};
+    const updates: Tables['staff']['Update'] = {};
     if (b.name !== undefined) updates.full_name = String(b.name);
     if (b.role !== undefined) updates.job_title = String(b.role);
     if (b.department !== undefined) updates.department = String(b.department);
@@ -125,7 +125,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     if (b.status !== undefined) updates.status = String(b.status);
     const { data, error } = await supabase
       .from('staff')
-      .update(updates as unknown as Tables['staff']['Update'])
+      .update(updates)
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')

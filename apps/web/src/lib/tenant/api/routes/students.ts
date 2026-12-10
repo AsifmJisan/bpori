@@ -286,7 +286,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         status: st.status,
         createdAt: st.created_at,
       },
-      invoices: ((invoices ?? []) as unknown as Record<string, unknown>[]).map((i) => ({
+      invoices: (invoices ?? []).map((i) => ({
         id: i.id,
         title: i.title,
         category: i.category,
