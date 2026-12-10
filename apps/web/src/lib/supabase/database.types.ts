@@ -738,6 +738,19 @@ export interface Database {
         };
         Returns: Json;
       };
+      enroll_admission: {
+        Args: {
+          p_institution_id: string;
+          p_admission_id: string;
+          p_class_id?: string | null;
+          p_section_id?: string | null;
+          p_roll?: string | null;
+          p_department?: string | null;
+          p_student_code?: string | null;
+          p_admission_fee?: number | null;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

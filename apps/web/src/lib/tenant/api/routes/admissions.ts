@@ -1,12 +1,10 @@
-import { generateCode } from '@/lib/utils/ids';
 import { resolveStorageUrl } from '../auth';
-import { decodeAdmissionMeta, encodeAdmissionMeta, getLocalTodayIso } from '../format';
-import type { RouteContext, RouteRequest, Tables } from '../types';
+import { decodeAdmissionMeta, encodeAdmissionMeta } from '../format';
+import type { RouteContext, RouteRequest } from '../types';
 
 export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unknown | undefined> {
-  const { supabase, auth, instId } = ctx;
+  const { supabase, instId } = ctx;
   const { pathname, method, options, body: b } = req;
-  const inst = auth.institution;
 
   if (pathname === '/academics/admissions/photo' && method === 'POST') {
     const formData = options.body instanceof FormData ? options.body : null;
@@ -103,111 +101,30 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     const id = pathname.split('/')[3];
     const newStatus = String(b.status ?? 'pending');
 
-    const { data: existing, error: exErr } = await supabase
-      .from('admissions')
-      .select('*')
-      .eq('id', id)
-      .eq('institution_id', instId)
-      .single();
-    if (exErr || !existing) throw new Error('Application not found');
+    if (newStatus === 'enrolled') {
+      const { data, error } = await supabase.rpc('enroll_admission', {
+        p_institution_id: instId,
+        p_admission_id: id,
+        p_class_id: b.classId ? String(b.classId) : null,
+        p_section_id: b.sectionId ? String(b.sectionId) : null,
+        p_roll: b.roll !== undefined ? String(b.roll).trim() : null,
+        p_department: b.department ? String(b.department) : null,
+        p_student_code: typeof b.studentCode === 'string' && b.studentCode.trim() ? b.studentCode.trim() : null,
+        p_admission_fee: b.admissionFee !== undefined ? Number(b.admissionFee) : null,
+      });
+      if (error) throw new Error(error.message);
+      return data;
+    }
 
     const { data: updated, error } = await supabase
       .from('admissions')
-      .update({ status: newStatus as Tables['admissions']['Row']['status'] })
+      .update({ status: newStatus })
       .eq('id', id)
       .eq('institution_id', instId)
       .select('*')
       .single();
     if (error) throw new Error(error.message);
-
-    let enrolledStudent = null;
-    if (newStatus === 'enrolled' && existing.status !== 'enrolled') {
-      const meta = decodeAdmissionMeta(existing.notes);
-      const targetClassId = String(b.classId || existing.applying_class_id);
-      const [{ data: secs }, { data: cls }] = await Promise.all([
-        supabase.from('sections').select('id, name').eq('institution_id', instId).eq('class_id', targetClassId),
-        supabase.from('classes').select('monthly_fee').eq('institution_id', instId).eq('id', targetClassId).maybeSingle(),
-      ]);
-      const preferred = String(existing.preferred_section ?? '').trim().toLowerCase();
-      const matchedSec = b.sectionId
-        ? (secs ?? []).find((s) => String(s.id) === String(b.sectionId)) ?? null
-        : (secs ?? []).find((s) => s.name.trim().toLowerCase() === preferred) ?? secs?.[0] ?? null;
-
-      let rollNumber = b.roll !== undefined ? String(b.roll).trim() : '';
-      if (!rollNumber && b.autoRoll !== false) {
-        let rollReq = supabase
-          .from('students')
-          .select('roll_number')
-          .eq('institution_id', instId)
-          .eq('class_id', targetClassId)
-          .eq('status', 'active');
-        if (matchedSec?.id) rollReq = rollReq.eq('section_id', matchedSec.id);
-        const { data: rollRows } = await rollReq;
-        let maxRoll = 0;
-        for (const r of rollRows ?? []) {
-          const n = parseInt(String(r.roll_number ?? ''), 10);
-          if (Number.isFinite(n) && n > maxRoll) maxRoll = n;
-        }
-        rollNumber = String(maxRoll + 1);
-      }
-
-      const code =
-        (typeof b.studentCode === 'string' && b.studentCode.trim()) ||
-        generateCode(inst.shortName || 'STU');
-
-      const dobValid = /^\d{4}-\d{2}-\d{2}$/.test(String(existing.date_of_birth ?? ''))
-        ? String(existing.date_of_birth)
-        : null;
-
-      const extraFields: Record<string, string> = {};
-      if (meta.bloodGroup) extraFields.bloodGroup = meta.bloodGroup;
-      if (meta.religion) extraFields.religion = meta.religion;
-      if (meta.birthRegNo) extraFields.birthRegNo = meta.birthRegNo;
-      if (meta.guardianRelation) extraFields.guardianRelation = meta.guardianRelation;
-
-      const { data: createdSt, error: stErr } = await supabase
-        .from('students')
-        .insert({
-          institution_id: instId,
-          student_code: code,
-          full_name: existing.applicant_name,
-          roll_number: rollNumber,
-          class_id: targetClassId,
-          section_id: matchedSec?.id ?? null,
-          academic_group: String(b.department || meta.academicGroup || 'General'),
-          gender: (existing.gender || 'Male') as Tables['students']['Row']['gender'],
-          date_of_birth: dobValid,
-          phone: meta.studentPhone || existing.guardian_phone,
-          father_name: existing.guardian_name,
-          mother_name: meta.motherName ?? '',
-          guardian_phone: existing.guardian_phone,
-          address: existing.address,
-          photo_path: meta.photoPath ?? '',
-          extra_fields: extraFields,
-          status: 'active',
-        })
-        .select('*')
-        .single();
-      if (stErr) throw new Error(stErr.message);
-      enrolledStudent = createdSt;
-
-      const feeAmt =
-        b.admissionFee !== undefined ? Number(b.admissionFee) : Number(cls?.monthly_fee ?? 0);
-      if (Number.isFinite(feeAmt) && feeAmt > 0) {
-        await supabase.from('fee_records').insert({
-          institution_id: instId,
-          student_id: createdSt.id,
-          title: 'Admission & First Month Tuition Fee',
-          category: 'admission',
-          billing_month: getLocalTodayIso().slice(0, 7),
-          amount: feeAmt,
-          paid_amount: 0,
-          status: 'unpaid',
-        });
-      }
-    }
-
-    return { admission: updated, enrolledStudent };
+    return { admission: updated, enrolledStudent: null };
   }
 
   if (pathname.startsWith('/academics/admissions/') && method === 'DELETE') {

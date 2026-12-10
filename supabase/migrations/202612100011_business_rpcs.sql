@@ -267,3 +267,235 @@ $$;
 
 revoke all on function public.collect_payment(uuid, uuid, numeric, text, text, boolean) from public, anon;
 grant execute on function public.collect_payment(uuid, uuid, numeric, text, text, boolean) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 2. enroll_admission
+-- ----------------------------------------------------------------------------
+create or replace function public.enroll_admission(
+  p_institution_id uuid,
+  p_admission_id uuid,
+  p_class_id uuid default null,
+  p_section_id uuid default null,
+  p_roll text default null,
+  p_department text default null,
+  p_student_code text default null,
+  p_admission_fee numeric default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caller uuid := (select auth.uid());
+  v_actor_role text;
+  v_inst public.institutions%rowtype;
+  v_adm public.admissions%rowtype;
+  v_class public.classes%rowtype;
+  v_section_id uuid;
+  v_meta jsonb := '{}'::jsonb;
+  v_roll text := coalesce(trim(p_roll), '');
+  v_max_roll integer := 0;
+  v_student_code text := coalesce(trim(p_student_code), '');
+  v_dob date;
+  v_gender text;
+  v_extra jsonb := '{}'::jsonb;
+  v_student public.students%rowtype;
+  v_updated_adm public.admissions%rowtype;
+  v_fee_amt numeric;
+begin
+  v_actor_role := private.require_institution_permission(p_institution_id, 'manage_admissions');
+
+  select * into v_inst
+  from public.institutions
+  where id = p_institution_id;
+
+  if v_inst.id is null then
+    raise exception 'Institution not found';
+  end if;
+
+  select * into v_adm
+  from public.admissions
+  where id = p_admission_id
+    and institution_id = p_institution_id
+  for update;
+
+  if v_adm.id is null then
+    raise exception 'Application not found';
+  end if;
+
+  if v_adm.status = 'enrolled' then
+    raise exception 'Application is already enrolled';
+  end if;
+
+  -- Lock target class row to serialize auto-roll assignment
+  select * into v_class
+  from public.classes
+  where id = coalesce(p_class_id, v_adm.applying_class_id)
+    and institution_id = p_institution_id
+  for update;
+
+  if v_class.id is null then
+    raise exception 'Class not found in this institution';
+  end if;
+
+  if p_section_id is not null then
+    select s.id into v_section_id
+    from public.sections s
+    where s.id = p_section_id
+      and s.institution_id = p_institution_id
+      and s.class_id = v_class.id;
+    if v_section_id is null then
+      raise exception 'Section does not belong to the selected class and institution';
+    end if;
+  else
+    select s.id into v_section_id
+    from public.sections s
+    where s.institution_id = p_institution_id
+      and s.class_id = v_class.id
+    order by (lower(trim(s.name)) = lower(trim(coalesce(v_adm.preferred_section, '')))) desc, s.name asc
+    limit 1;
+  end if;
+
+  if v_roll = '' then
+    select coalesce(max(case when st.roll_number ~ '^[0-9]+$' then st.roll_number::integer else 0 end), 0)
+    into v_max_roll
+    from public.students st
+    where st.institution_id = p_institution_id
+      and st.class_id = v_class.id
+      and st.status = 'active'
+      and (v_section_id is null or st.section_id = v_section_id);
+    v_roll := (v_max_roll + 1)::text;
+  end if;
+
+  if v_student_code = '' then
+    v_student_code := private.next_code(
+      p_institution_id,
+      'student_code',
+      coalesce(nullif(v_inst.short_name, ''), 'STU')
+    );
+  end if;
+
+  if v_adm.notes like '__BPORI_ADM__:%' then
+    begin
+      v_meta := substring(v_adm.notes from length('__BPORI_ADM__:') + 1)::jsonb;
+    exception when others then
+      v_meta := '{}'::jsonb;
+    end;
+  end if;
+
+  if coalesce(v_adm.date_of_birth, '') ~ '^\d{4}-\d{2}-\d{2}$' then
+    v_dob := v_adm.date_of_birth::date;
+  end if;
+
+  v_gender := case lower(trim(coalesce(v_adm.gender, 'Male')))
+    when 'female' then 'Female'
+    when 'f' then 'Female'
+    when 'other' then 'Other'
+    else 'Male'
+  end;
+
+  if nullif(trim(coalesce(v_meta ->> 'bloodGroup', '')), '') is not null then
+    v_extra := v_extra || jsonb_build_object('bloodGroup', v_meta ->> 'bloodGroup');
+  end if;
+  if nullif(trim(coalesce(v_meta ->> 'religion', '')), '') is not null then
+    v_extra := v_extra || jsonb_build_object('religion', v_meta ->> 'religion');
+  end if;
+  if nullif(trim(coalesce(v_meta ->> 'birthRegNo', '')), '') is not null then
+    v_extra := v_extra || jsonb_build_object('birthRegNo', v_meta ->> 'birthRegNo');
+  end if;
+  if nullif(trim(coalesce(v_meta ->> 'guardianRelation', '')), '') is not null then
+    v_extra := v_extra || jsonb_build_object('guardianRelation', v_meta ->> 'guardianRelation');
+  end if;
+
+  insert into public.students (
+    institution_id,
+    student_code,
+    full_name,
+    roll_number,
+    class_id,
+    section_id,
+    academic_group,
+    gender,
+    date_of_birth,
+    phone,
+    father_name,
+    mother_name,
+    guardian_phone,
+    address,
+    photo_path,
+    extra_fields,
+    status
+  )
+  values (
+    p_institution_id,
+    v_student_code,
+    v_adm.applicant_name,
+    v_roll,
+    v_class.id,
+    v_section_id,
+    coalesce(nullif(trim(p_department), ''), nullif(trim(v_meta ->> 'academicGroup'), ''), 'General'),
+    v_gender,
+    v_dob,
+    coalesce(nullif(trim(v_meta ->> 'studentPhone'), ''), v_adm.guardian_phone),
+    v_adm.guardian_name,
+    coalesce(v_meta ->> 'motherName', ''),
+    v_adm.guardian_phone,
+    v_adm.address,
+    coalesce(v_meta ->> 'photoPath', ''),
+    v_extra,
+    'active'
+  )
+  returning * into v_student;
+
+  v_fee_amt := coalesce(p_admission_fee, v_class.monthly_fee, 0);
+  if v_fee_amt > 0 then
+    insert into public.fee_records (
+      institution_id,
+      student_id,
+      title,
+      category,
+      billing_month,
+      amount,
+      paid_amount,
+      status
+    )
+    values (
+      p_institution_id,
+      v_student.id,
+      'Admission & First Month Tuition Fee',
+      'admission',
+      to_char(timezone('utc', now()), 'YYYY-MM'),
+      v_fee_amt,
+      0,
+      'unpaid'
+    );
+  end if;
+
+  update public.admissions
+  set status = 'enrolled'
+  where id = v_adm.id
+    and institution_id = p_institution_id
+  returning * into v_updated_adm;
+
+  insert into public.audit_logs (institution_id, actor_user_id, actor_role, action, target_table, target_id, metadata)
+  values (
+    p_institution_id,
+    v_caller,
+    v_actor_role,
+    'enroll_admission',
+    'students',
+    v_student.id::text,
+    jsonb_build_object('admission_id', v_adm.id, 'student_code', v_student_code, 'class_id', v_class.id, 'roll', v_roll)
+  );
+
+  return jsonb_build_object(
+    'studentId', v_student.id,
+    'admission', to_jsonb(v_updated_adm),
+    'enrolledStudent', to_jsonb(v_student)
+  );
+end;
+$$;
+
+revoke all on function public.enroll_admission(uuid, uuid, uuid, uuid, text, text, text, numeric) from public, anon;
+grant execute on function public.enroll_admission(uuid, uuid, uuid, uuid, text, text, text, numeric) to authenticated;
