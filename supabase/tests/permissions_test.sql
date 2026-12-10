@@ -58,9 +58,8 @@ begin
   insert into public.students (id, institution_id, student_code, full_name, class_id, roll_number)
   values (v_student, v_inst, 'PERM-STU-01', 'Test Student', v_class, '1');
 
-  set local role authenticated;
-
   -- TEST 1: Teacher default permissions & ability to enter marks
+  reset role;
   perform set_config('request.jwt.claim.sub', v_teacher::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_teacher, 'role', 'authenticated')::text, true);
 
@@ -80,10 +79,12 @@ begin
     raise exception 'FAIL TEST 1e: Teacher must NOT have manage_staff by default';
   end if;
 
+  set local role authenticated;
   insert into public.marks (institution_id, examination_id, exam_subject_id, student_id, marks_obtained)
   values (v_inst, v_exam, v_exam_subj, v_student, 85);
 
   -- TEST 2: Staff cannot enter marks
+  reset role;
   perform set_config('request.jwt.claim.sub', v_staff::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_staff, 'role', 'authenticated')::text, true);
 
@@ -94,6 +95,7 @@ begin
     raise exception 'FAIL TEST 2b: Staff should have manage_payments by default';
   end if;
 
+  set local role authenticated;
   begin
     insert into public.marks (institution_id, examination_id, exam_subject_id, student_id, marks_obtained)
     values (v_inst, v_exam, v_exam_subj, v_student, 90)

@@ -93,8 +93,8 @@ begin
     (v_subj_a1, v_inst_a, v_class_a1, 'Bangla', 100, 33, 0),
     (v_subj_a2, v_inst_a, v_class_a2, 'English', 100, 33, 0);
 
-  insert into public.teachers (id, institution_id, member_id, employee_code, full_name, designation, primary_subject)
-  values (v_teacher_row, v_inst_a, v_member_tch, 'TCH-RPC-1', 'Teacher A', 'Lecturer', 'Bangla');
+  insert into public.teachers (id, institution_id, member_id, employee_code, full_name, designation, primary_subject, phone)
+  values (v_teacher_row, v_inst_a, v_member_tch, 'TCH-RPC-1', 'Teacher A', 'Lecturer', 'Bangla', '01700000000');
 
   insert into public.teacher_assignments (institution_id, teacher_id, class_id, subject_id)
   values (v_inst_a, v_teacher_row, v_class_a1, v_subj_a1);
@@ -128,6 +128,9 @@ begin
     perform public.collect_payment(v_inst_a, v_stu_a, 2000, 'cash', 'Overpay test', false);
     v_failed := false;
   exception when raise_exception then
+    if sqlerrm not like '%exceeds total due%' then
+      raise exception 'FAIL TEST 1a: Unexpected error: %', sqlerrm;
+    end if;
     v_failed := true;
   end;
   if not v_failed then
@@ -169,6 +172,9 @@ begin
     perform public.collect_payment(v_inst_a, v_stu_a, 100, 'cash', 'Unauthorized', true);
     v_failed := false;
   exception when raise_exception then
+    if sqlerrm not like '%Permission denied: manage_payments%' then
+      raise exception 'FAIL TEST 4: Unexpected error: %', sqlerrm;
+    end if;
     v_failed := true;
   end;
   if not v_failed then
@@ -182,6 +188,9 @@ begin
     perform public.collect_payment(v_inst_a, v_stu_b, 100, 'cash', 'Cross tenant', true);
     v_failed := false;
   exception when raise_exception then
+    if sqlerrm not like '%Student not found in this institution%' then
+      raise exception 'FAIL TEST 5: Unexpected error: %', sqlerrm;
+    end if;
     v_failed := true;
   end;
   if not v_failed then
@@ -195,6 +204,9 @@ begin
     perform public.generate_monthly_fees(v_inst_b, '2026-04', v_class_b, null);
     v_failed := false;
   exception when raise_exception then
+    if sqlerrm not like '%subscription is suspended or expired%' then
+      raise exception 'FAIL TEST 6: Unexpected error: %', sqlerrm;
+    end if;
     v_failed := true;
   end;
   if not v_failed then
@@ -213,6 +225,9 @@ begin
     );
     v_failed := false;
   exception when raise_exception then
+    if sqlerrm not like '%Written marks must be between 0 and%' then
+      raise exception 'FAIL TEST 7: Unexpected error: %', sqlerrm;
+    end if;
     v_failed := true;
   end;
   if not v_failed then
@@ -225,6 +240,9 @@ begin
     perform public.enroll_admission(v_inst_a, v_adm_a, v_class_a1, null, null, 'General', null, 500);
     v_failed := false;
   exception when raise_exception then
+    if sqlerrm not like '%already enrolled%' then
+      raise exception 'FAIL TEST 8: Unexpected error: %', sqlerrm;
+    end if;
     v_failed := true;
   end;
   if not v_failed then
@@ -262,6 +280,9 @@ begin
     );
     v_failed := false;
   exception when raise_exception then
+    if sqlerrm not like '%not assigned%' then
+      raise exception 'FAIL TEST 10: Unexpected error: %', sqlerrm;
+    end if;
     v_failed := true;
   end;
   if not v_failed then
