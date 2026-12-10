@@ -61,6 +61,13 @@ function StudentsContent() {
     'Rahim Uddin, 1, General, Male, 01700000001, Karim Uddin, 01700000002, Dhaka\nFatema Khatun, 2, Science, Female, 01800000001, Salam Mia, 01800000002, Gazipur'
   );
   const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkPreviewing, setBulkPreviewing] = useState(false);
+  const [bulkPreview, setBulkPreview] = useState<{
+    valid: boolean;
+    totalRows: number;
+    validCount: number;
+    errors: { row: number; fullName: string; error: string }[];
+  } | null>(null);
 
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -1053,8 +1060,7 @@ function StudentsContent() {
                       classId: bulkClassId,
                       sectionId: bulkSectionId || null,
                     };
-                  })
-                  .filter((r) => r.fullName);
+                  });
 
                 if (!bulkClassId || parsed.length === 0) {
                   setError('Select a target class and enter at least one valid student row.');
@@ -1064,9 +1070,10 @@ function StudentsContent() {
                 try {
                   const res = await tenantApiFetch<{ count: number }>(schoolSlug, '/students/bulk', {
                     method: 'POST',
-                    body: JSON.stringify({ students: parsed }),
+                    body: JSON.stringify({ classId: bulkClassId, sectionId: bulkSectionId || null, students: parsed }),
                   });
                   setBulkOpen(false);
+                  setBulkPreview(null);
                   setToast(`Imported ${res.count} student(s) successfully.`);
                   loadStudents();
                 } catch (err) {
@@ -1135,10 +1142,37 @@ function StudentsContent() {
                 <textarea
                   rows={8}
                   value={bulkCsv}
-                  onChange={(e) => setBulkCsv(e.target.value)}
+                  onChange={(e) => {
+                    setBulkCsv(e.target.value);
+                    setBulkPreview(null);
+                  }}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] outline-none focus:border-blue-700 focus:bg-white"
                 />
               </div>
+
+              {bulkPreview && (
+                <div
+                  className={`rounded-xl border p-3 text-xs ${
+                    bulkPreview.valid
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                  }`}
+                >
+                  <div className="font-bold">
+                    Preview: {bulkPreview.validCount} of {bulkPreview.totalRows} row(s) valid
+                  </div>
+                  {bulkPreview.errors.length > 0 && (
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {bulkPreview.errors.map((err) => (
+                        <li key={err.row}>
+                          Row {err.row}
+                          {err.fullName ? ` (${err.fullName})` : ''}: {err.error}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -1147,6 +1181,61 @@ function StudentsContent() {
                   className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600"
                 >
                   Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkPreviewing || bulkSaving}
+                  onClick={async () => {
+                    setError('');
+                    const lines = bulkCsv
+                      .split(/\r?\n/)
+                      .map((l) => l.trim())
+                      .filter(Boolean);
+                    const parsed = lines
+                      .filter((l, idx) => !(idx === 0 && l.toLowerCase().startsWith('full name')))
+                      .map((line) => {
+                        const cols = line.split(',').map((c) => c.trim());
+                        return {
+                          fullName: cols[0] ?? '',
+                          rollNumber: cols[1] ?? '',
+                          academicGroup: cols[2] || 'General',
+                          gender: cols[3] || 'Male',
+                          phone: cols[4] ?? '',
+                          guardianName: cols[5] ?? '',
+                          guardianPhone: cols[6] ?? '',
+                          address: cols[7] ?? '',
+                        };
+                      });
+                    if (!bulkClassId || parsed.length === 0) {
+                      setError('Select a target class and enter at least one CSV row to preview.');
+                      return;
+                    }
+                    setBulkPreviewing(true);
+                    try {
+                      const res = await tenantApiFetch<{
+                        valid: boolean;
+                        totalRows: number;
+                        validCount: number;
+                        errors: { row: number; fullName: string; error: string }[];
+                      }>(schoolSlug, '/students/bulk', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          classId: bulkClassId,
+                          sectionId: bulkSectionId || null,
+                          students: parsed,
+                          dryRun: true,
+                        }),
+                      });
+                      setBulkPreview(res);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Preview failed');
+                    } finally {
+                      setBulkPreviewing(false);
+                    }
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {bulkPreviewing ? 'Checking…' : 'Preview'}
                 </button>
                 <button
                   type="submit"

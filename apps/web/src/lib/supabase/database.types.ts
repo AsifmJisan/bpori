@@ -782,6 +782,16 @@ export interface Database {
         };
         Returns: Json;
       };
+      bulk_import_students: {
+        Args: {
+          p_institution_id: string;
+          p_class_id: string;
+          p_section_id?: string | null;
+          p_rows: Json;
+          p_dry_run?: boolean;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

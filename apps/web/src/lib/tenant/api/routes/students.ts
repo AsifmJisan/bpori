@@ -3,13 +3,6 @@ import { generateCode } from '@/lib/utils/ids';
 import { resolveStorageUrl } from '../auth';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
-function normalizeGender(input: string): 'Male' | 'Female' | 'Other' {
-  const v = input.trim().toLowerCase();
-  if (v === 'male' || v === 'm' || v === 'ছেলে') return 'Male';
-  if (v === 'female' || v === 'f' || v === 'মেয়ে' || v === 'মেয়ে') return 'Female';
-  return 'Other';
-}
-
 export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unknown | undefined> {
   const { supabase, auth, instId } = ctx;
   const { pathname, method, query, body: b } = req;
@@ -145,67 +138,28 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     const rows = Array.isArray(b.students) ? (b.students as Record<string, unknown>[]) : [];
     if (rows.length === 0) throw new Error('No student rows provided.');
 
-    const { data: ay } = await supabase
-      .from('academic_years')
-      .select('id')
-      .eq('institution_id', instId)
-      .order('is_current', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const classId = String(b.classId ?? rows[0]?.classId ?? '').trim();
+    const rawSec = b.sectionId ?? rows[0]?.sectionId;
+    const sectionId = rawSec ? String(rawSec).trim() : null;
+    const dryRun = Boolean(b.dryRun);
 
-    const created: Record<string, unknown>[] = [];
-    let skipped = 0;
-    for (const row of rows) {
-      const fullName = String(row.fullName ?? '').trim();
-      const classId = String(row.classId ?? '').trim();
-      if (!fullName || !classId) {
-        skipped += 1;
-        continue;
-      }
+    const { data, error } = await supabase.rpc('bulk_import_students', {
+      p_institution_id: instId,
+      p_class_id: classId,
+      p_section_id: sectionId,
+      p_rows: rows as Json,
+      p_dry_run: dryRun,
+    });
+    if (error) throw new Error(error.message);
 
-      const code = generateCode('STU');
-      const { data: stu, error: stuErr } = await supabase
-        .from('students')
-        .insert({
-          institution_id: instId,
-          student_code: code,
-          full_name: fullName,
-          class_id: classId,
-          section_id: row.sectionId ? String(row.sectionId) : null,
-          academic_year_id: ay?.id ?? null,
-          roll_number: row.rollNumber ? String(row.rollNumber).trim() : '',
-          academic_group: String(row.academicGroup ?? row.department ?? 'General').trim() || 'General',
-          gender: normalizeGender(String(row.gender ?? 'Male')),
-          phone: String(row.phone ?? '').trim(),
-          guardian_phone: String(row.guardianPhone ?? '').trim(),
-          address: String(row.address ?? '').trim(),
-          status: String(row.status ?? 'active') as Tables['students']['Row']['status'],
-        })
-        .select('id, student_code, full_name, roll_number')
-        .single();
-      if (stuErr) throw new Error(`Failed on "${fullName}": ${stuErr.message}`);
-
-      if (stu?.id && (row.guardianName || row.guardianPhone)) {
-        const { data: g } = await supabase
-          .from('guardians')
-          .insert({
-            institution_id: instId,
-            full_name: String(row.guardianName ?? `${fullName}'s Guardian`).trim() || `${fullName}'s Guardian`,
-            phone: String(row.guardianPhone ?? '').trim(),
-          })
-          .select('id')
-          .single();
-        if (g?.id) {
-          await supabase
-            .from('students')
-            .update({ guardian_id: g.id })
-            .eq('id', stu.id)
-            .eq('institution_id', instId);
-        }
-      }
-      if (stu) created.push(stu);
+    const res = data as {
+      valid?: boolean;
+      errors?: { row: number; fullName: string; error: string }[];
+    };
+    if (!dryRun && res.errors && res.errors.length > 0) {
+      throw new Error(res.errors.map((e) => `Row ${e.row}: ${e.error}`).join('; '));
     }
-    return { count: created.length, skipped, students: created };
+    return data;
   }
 
   if (pathname === '/students' && method === 'POST') {

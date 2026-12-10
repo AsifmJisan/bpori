@@ -997,3 +997,210 @@ $$;
 
 revoke all on function public.create_fee_invoices(uuid, uuid, uuid, text, text, numeric, date, text) from public, anon;
 grant execute on function public.create_fee_invoices(uuid, uuid, uuid, text, text, numeric, date, text) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 5. bulk_import_students
+-- ----------------------------------------------------------------------------
+create or replace function public.bulk_import_students(
+  p_institution_id uuid,
+  p_class_id uuid,
+  p_section_id uuid default null,
+  p_rows jsonb default '[]'::jsonb,
+  p_dry_run boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caller uuid := (select auth.uid());
+  v_actor_role text;
+  v_inst public.institutions%rowtype;
+  v_ay_id uuid;
+  v_row jsonb;
+  v_idx integer := 0;
+  v_full_name text;
+  v_status text;
+  v_gender_raw text;
+  v_gender text;
+  v_guardian_name text;
+  v_guardian_phone text;
+  v_guardian_id uuid;
+  v_code text;
+  v_errors jsonb := '[]'::jsonb;
+  v_created jsonb := '[]'::jsonb;
+  v_stu record;
+begin
+  v_actor_role := private.require_institution_permission(p_institution_id, 'bulk_import');
+
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 then
+    raise exception 'No student rows provided.';
+  end if;
+
+  select * into v_inst
+  from public.institutions
+  where id = p_institution_id;
+
+  if v_inst.id is null then
+    raise exception 'Institution not found';
+  end if;
+
+  if not exists (
+    select 1 from public.classes c
+    where c.id = p_class_id and c.institution_id = p_institution_id
+  ) then
+    raise exception 'Class not found in this institution.';
+  end if;
+
+  if p_section_id is not null and not exists (
+    select 1 from public.sections s
+    where s.id = p_section_id and s.institution_id = p_institution_id and s.class_id = p_class_id
+  ) then
+    raise exception 'Section does not belong to the selected class and institution.';
+  end if;
+
+  -- Pass 1: validate every row before inserting anything
+  for v_row in select * from jsonb_array_elements(p_rows)
+  loop
+    v_idx := v_idx + 1;
+    v_full_name := trim(coalesce(v_row ->> 'fullName', ''));
+    v_status := lower(trim(coalesce(nullif(v_row ->> 'status', ''), 'active')));
+
+    if v_full_name = '' then
+      v_errors := v_errors || jsonb_build_array(jsonb_build_object(
+        'row', v_idx,
+        'fullName', '',
+        'error', 'Student name is required'
+      ));
+      continue;
+    end if;
+
+    if v_status not in ('active', 'inactive', 'transferred', 'graduated') then
+      v_errors := v_errors || jsonb_build_array(jsonb_build_object(
+        'row', v_idx,
+        'fullName', v_full_name,
+        'error', 'Invalid status: ' || v_status
+      ));
+    end if;
+  end loop;
+
+  if jsonb_array_length(v_errors) > 0 or coalesce(p_dry_run, false) then
+    return jsonb_build_object(
+      'dryRun', coalesce(p_dry_run, false),
+      'valid', jsonb_array_length(v_errors) = 0,
+      'totalRows', jsonb_array_length(p_rows),
+      'validCount', jsonb_array_length(p_rows) - jsonb_array_length(v_errors),
+      'errors', v_errors,
+      'count', 0,
+      'skipped', 0,
+      'students', '[]'::jsonb
+    );
+  end if;
+
+  select ay.id into v_ay_id
+  from public.academic_years ay
+  where ay.institution_id = p_institution_id
+  order by ay.is_current desc
+  limit 1;
+
+  -- Pass 2: insert all rows atomically
+  for v_row in select * from jsonb_array_elements(p_rows)
+  loop
+    v_full_name := trim(coalesce(v_row ->> 'fullName', ''));
+    v_status := lower(trim(coalesce(nullif(v_row ->> 'status', ''), 'active')));
+    v_gender_raw := lower(trim(coalesce(nullif(v_row ->> 'gender', ''), 'male')));
+    v_gender := case
+      when v_gender_raw in ('male', 'm', 'ছেলে') then 'Male'
+      when v_gender_raw in ('female', 'f', 'মেয়ে', 'মেয়ে') then 'Female'
+      else 'Other'
+    end;
+
+    v_guardian_name := trim(coalesce(v_row ->> 'guardianName', ''));
+    v_guardian_phone := trim(coalesce(v_row ->> 'guardianPhone', ''));
+    v_guardian_id := null;
+
+    if v_guardian_name <> '' or v_guardian_phone <> '' then
+      insert into public.guardians (institution_id, full_name, phone)
+      values (
+        p_institution_id,
+        coalesce(nullif(v_guardian_name, ''), v_full_name || '''s Guardian'),
+        v_guardian_phone
+      )
+      returning id into v_guardian_id;
+    end if;
+
+    v_code := private.next_code(
+      p_institution_id,
+      'student_code',
+      coalesce(nullif(v_inst.short_name, ''), 'STU')
+    );
+
+    insert into public.students (
+      institution_id,
+      student_code,
+      full_name,
+      class_id,
+      section_id,
+      academic_year_id,
+      guardian_id,
+      roll_number,
+      academic_group,
+      gender,
+      phone,
+      guardian_phone,
+      address,
+      status
+    )
+    values (
+      p_institution_id,
+      v_code,
+      v_full_name,
+      p_class_id,
+      p_section_id,
+      v_ay_id,
+      v_guardian_id,
+      trim(coalesce(v_row ->> 'rollNumber', '')),
+      coalesce(nullif(trim(coalesce(v_row ->> 'academicGroup', v_row ->> 'department', '')), ''), 'General'),
+      v_gender,
+      trim(coalesce(v_row ->> 'phone', '')),
+      v_guardian_phone,
+      trim(coalesce(v_row ->> 'address', '')),
+      v_status
+    )
+    returning id, student_code, full_name, roll_number into v_stu;
+
+    v_created := v_created || jsonb_build_array(jsonb_build_object(
+      'id', v_stu.id,
+      'student_code', v_stu.student_code,
+      'full_name', v_stu.full_name,
+      'roll_number', v_stu.roll_number
+    ));
+  end loop;
+
+  insert into public.audit_logs (institution_id, actor_user_id, actor_role, action, target_table, target_id, metadata)
+  values (
+    p_institution_id,
+    v_caller,
+    v_actor_role,
+    'bulk_import_students',
+    'students',
+    p_class_id::text,
+    jsonb_build_object('class_id', p_class_id, 'section_id', p_section_id, 'count', jsonb_array_length(v_created))
+  );
+
+  return jsonb_build_object(
+    'dryRun', false,
+    'valid', true,
+    'totalRows', jsonb_array_length(p_rows),
+    'validCount', jsonb_array_length(v_created),
+    'errors', '[]'::jsonb,
+    'count', jsonb_array_length(v_created),
+    'skipped', 0,
+    'students', v_created
+  );
+end;
+$$;
+
+revoke all on function public.bulk_import_students(uuid, uuid, uuid, jsonb, boolean) from public, anon;
+grant execute on function public.bulk_import_students(uuid, uuid, uuid, jsonb, boolean) to authenticated;
