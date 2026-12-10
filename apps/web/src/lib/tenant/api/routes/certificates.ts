@@ -1,3 +1,4 @@
+import { generateCode } from '@/lib/utils/ids';
 import { getLocalTodayIso } from '../format';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
@@ -48,7 +49,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     if (!studentId) throw new Error('Please select a student');
     const certNo =
       String(b.certificateNo ?? '').trim() ||
-      `CERT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+      generateCode('CERT');
 
     const { data, error } = await supabase
       .from('certificates')

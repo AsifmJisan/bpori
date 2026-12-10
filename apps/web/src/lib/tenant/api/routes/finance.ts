@@ -1,3 +1,4 @@
+import { generateCode } from '@/lib/utils/ids';
 import { getLocalTodayIso } from '../format';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
@@ -338,7 +339,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
       remaining -= apply;
     }
 
-    const receiptNo = `${inst.shortName || 'BP'}-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 89999)}`;
+    const receiptNo = generateCode(inst.shortName || 'BP');
     const collectorName =
       (session.user.user_metadata?.full_name as string | undefined) ||
       session.user.email?.split('@')[0] ||

@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
 import type { Database } from '@/lib/supabase/database.types';
+import { generateCode } from '@/lib/utils/ids';
 import {
   getMyMemberships,
   getMyProfile,
@@ -306,6 +307,7 @@ export default function SuperAdminPage() {
       { data: payRows },
       { data: profileRows },
       { data: studentRows },
+      { count: totalStudentCount },
       { count: teacherCount },
       { count: staffCount },
       { data: logRows },
@@ -332,6 +334,7 @@ export default function SuperAdminPage() {
         .select('id, institution_id, student_code, full_name, roll_number, academic_group, phone, guardian_phone, status, classes(name), institutions(name, slug)')
         .order('created_at', { ascending: false })
         .limit(250),
+      supabase.from('students').select('*', { count: 'exact', head: true }),
       supabase.from('teachers').select('*', { count: 'exact', head: true }),
       supabase.from('staff').select('*', { count: 'exact', head: true }),
       supabase
@@ -348,9 +351,16 @@ export default function SuperAdminPage() {
     }
 
     const stCountMap = new Map<string, number>();
-    for (const s of studentRows ?? []) {
-      stCountMap.set(s.institution_id, (stCountMap.get(s.institution_id) ?? 0) + 1);
-    }
+    const instList = (instRows ?? []) as unknown as InstitutionRow[];
+    await Promise.all(
+      instList.map(async (inst) => {
+        const { count } = await supabase
+          .from('students')
+          .select('*', { count: 'exact', head: true })
+          .eq('institution_id', inst.id);
+        stCountMap.set(inst.id, count ?? 0);
+      })
+    );
 
     const subMap = new Map<string, InstitutionRow['activeSub']>();
     for (const sub of subRows ?? []) {
@@ -388,7 +398,7 @@ export default function SuperAdminPage() {
       activeInstitutions: hydrated.filter((i) => i.status === 'active').length,
       pendingInstitutions: hydrated.filter((i) => i.status === 'pending').length,
       suspendedInstitutions: hydrated.filter((i) => i.status === 'suspended').length,
-      totalStudents: (studentRows ?? []).length,
+      totalStudents: totalStudentCount ?? 0,
       totalTeachers: teacherCount ?? 0,
       totalStaff: staffCount ?? 0,
       pendingPayments: loadedPayments.filter((p) => p.status === 'pending').length,
@@ -433,7 +443,7 @@ export default function SuperAdminPage() {
     setSlugTouched(false);
     setFormName('');
     setFormSlug('');
-    setFormCode(`BPORI-${Math.floor(1000 + Math.random() * 8999)}`);
+    setFormCode(generateCode('BPORI', { includeYear: false, sliceLength: 4 }));
     setFormShortName('');
     setFormType('school');
     setFormEiin('');

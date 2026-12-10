@@ -1,3 +1,4 @@
+import { generateCode } from '@/lib/utils/ids';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
 export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unknown | undefined> {
@@ -25,7 +26,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
   }
 
   if (pathname === '/academics/teachers' && method === 'POST') {
-    const code = `TCH-${Math.floor(100 + Math.random() * 899)}`;
+    const code = generateCode('TCH', { includeYear: false, sliceLength: 5 });
     const { data, error } = await supabase
       .from('teachers')
       .insert({
@@ -93,7 +94,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
   }
 
   if (pathname === '/academics/staff' && method === 'POST') {
-    const code = `STF-${Math.floor(100 + Math.random() * 899)}`;
+    const code = generateCode('STF', { includeYear: false, sliceLength: 5 });
     const { data, error } = await supabase
       .from('staff')
       .insert({

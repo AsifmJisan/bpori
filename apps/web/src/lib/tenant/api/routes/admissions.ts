@@ -1,3 +1,4 @@
+import { generateCode } from '@/lib/utils/ids';
 import { resolveStorageUrl } from '../auth';
 import { decodeAdmissionMeta, encodeAdmissionMeta, getLocalTodayIso } from '../format';
 import type { RouteContext, RouteRequest, Tables } from '../types';
@@ -152,7 +153,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
 
       const code =
         (typeof b.studentCode === 'string' && b.studentCode.trim()) ||
-        `${inst.shortName || 'STU'}-${new Date().getFullYear()}-${Math.floor(2000 + Math.random() * 7999)}`;
+        generateCode(inst.shortName || 'STU');
 
       const dobValid = /^\d{4}-\d{2}-\d{2}$/.test(String(existing.date_of_birth ?? ''))
         ? String(existing.date_of_birth)

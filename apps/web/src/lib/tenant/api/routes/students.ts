@@ -1,4 +1,5 @@
 import type { Json } from '@/lib/supabase/database.types';
+import { generateCode } from '@/lib/utils/ids';
 import { resolveStorageUrl } from '../auth';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
@@ -162,7 +163,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         continue;
       }
 
-      const code = `STU-${new Date().getFullYear().toString().slice(-2)}-${Math.floor(10000 + Math.random() * 89999)}`;
+      const code = generateCode('STU');
       const { data: stu, error: stuErr } = await supabase
         .from('students')
         .insert({
@@ -210,7 +211,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
   if (pathname === '/students' && method === 'POST') {
     const code =
       (typeof b.studentCode === 'string' && b.studentCode.trim()) ||
-      `${inst.shortName || 'STU'}-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      generateCode(inst.shortName || 'STU');
 
     const { data, error } = await supabase
       .from('students')
