@@ -44,7 +44,7 @@ function VerifyAdmitCardContent() {
       .then(setData)
       .catch((err) => setError(err instanceof Error ? err.message : 'Unable to verify document'))
       .finally(() => setLoading(false));
-  }, [studentCode, examId]);
+  }, [schoolSlug, studentCode, examId]);
 
   return (
     <div className="min-h-screen bg-[#f1f5f9] px-3 py-6 sm:px-6 print:bg-white print:p-0">

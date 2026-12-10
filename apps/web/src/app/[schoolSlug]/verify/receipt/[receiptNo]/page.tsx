@@ -32,7 +32,7 @@ export default function VerifyReceiptPage() {
       .then(setData)
       .catch((err) => setError(err instanceof Error ? err.message : 'Receipt not found'))
       .finally(() => setLoading(false));
-  }, [receiptNo]);
+  }, [schoolSlug, receiptNo]);
 
   return (
     <div className="min-h-screen bg-[#f1f5f9] px-3 py-6 sm:px-6 print:bg-white print:p-0">

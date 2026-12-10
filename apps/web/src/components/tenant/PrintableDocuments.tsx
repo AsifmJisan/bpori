@@ -96,7 +96,7 @@ function AdmitCardTemplate({
   fullPage?: boolean;
 }) {
   const params = useParams<{ schoolSlug: string }>();
-  const schoolSlug = params?.schoolSlug ?? 'fisc';
+  const schoolSlug = params?.schoolSlug ?? '';
   const origin = useAppOrigin();
   const verifyPath = getAdmitVerifyPath(schoolSlug, student.studentCode, exam?.id);
   const qrValue = origin ? `${origin}${verifyPath}` : verifyPath;
@@ -139,7 +139,7 @@ function AdmitCardTemplate({
                   : 'text-[11px] font-extrabold text-blue-900'
               }
             >
-              {school?.schoolName || 'Future International School & College'}
+              {school?.schoolName || 'Institution'}
             </div>
             {school?.address && (
               <div
@@ -364,7 +364,7 @@ function ReceiptTemplate({
   fullPage?: boolean;
 }) {
   const params = useParams<{ schoolSlug: string }>();
-  const schoolSlug = params?.schoolSlug ?? 'fisc';
+  const schoolSlug = params?.schoolSlug ?? '';
   const origin = useAppOrigin();
   const verifyPath = getReceiptVerifyPath(schoolSlug, receipt.receiptNo);
   const qrValue = origin ? `${origin}${verifyPath}` : verifyPath;
@@ -394,7 +394,7 @@ function ReceiptTemplate({
                   : 'text-[11px] font-extrabold text-blue-900'
               }
             >
-              {school?.schoolName || 'Future International School & College'}
+              {school?.schoolName || 'Institution'}
             </div>
             {school?.address && (
               <div
