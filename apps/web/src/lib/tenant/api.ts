@@ -3271,7 +3271,7 @@ export async function tenantApiFetch<T = unknown>(
       supabase.from('examinations').select('*, classes(name)').eq('id', examId).eq('institution_id', instId).single(),
       supabase
         .from('exam_subjects')
-        .select('id, subject_id, max_marks, pass_marks, subjects(name, code)')
+        .select('id, subject_id, full_marks, pass_marks, practical_full_marks, subjects(name, code)')
         .eq('examination_id', examId)
         .eq('institution_id', instId),
       supabase
@@ -3302,7 +3302,7 @@ export async function tenantApiFetch<T = unknown>(
       esIds.length > 0
         ? supabase
             .from('marks')
-            .select('student_id, exam_subject_id, total_obtained, grade_point, letter_grade, is_absent')
+            .select('student_id, exam_subject_id, marks_obtained, practical_marks, total_marks, grade, gpa, status')
             .eq('institution_id', instId)
             .in('exam_subject_id', esIds)
         : Promise.resolve({ data: [] as Record<string, unknown>[] }),
@@ -3311,7 +3311,7 @@ export async function tenantApiFetch<T = unknown>(
     const subjectMap = new Map<string, { max: number; pass: number }>();
     for (const es of examSubjects ?? []) {
       subjectMap.set(String(es.id), {
-        max: Number(es.max_marks ?? 100),
+        max: Number(es.full_marks ?? 100),
         pass: Number(es.pass_marks ?? 33),
       });
     }
@@ -3333,12 +3333,12 @@ export async function tenantApiFetch<T = unknown>(
 
       for (const m of stMarks) {
         const subMeta = subjectMap.get(String(m.exam_subject_id)) ?? { max: 100, pass: 33 };
-        const obtained = Number(m.total_obtained ?? 0);
+        const obtained = Number(m.total_marks ?? Number(m.marks_obtained ?? 0) + Number(m.practical_marks ?? 0));
         totalObtained += obtained;
         totalMax += subMeta.max;
         const g = computeGradeFromRules(obtained, subMeta.max, subMeta.pass, rules);
-        gpaSum += m.is_absent ? 0 : g.gpa;
-        if (m.is_absent || obtained < subMeta.pass || g.gpa === 0) {
+        gpaSum += g.gpa;
+        if (obtained < subMeta.pass || g.gpa === 0) {
           passed = false;
         }
       }
@@ -3389,7 +3389,7 @@ export async function tenantApiFetch<T = unknown>(
       exam: {
         id: exam.id,
         name: exam.name,
-        term: exam.term,
+        term: exam.exam_type,
         classId: exam.class_id,
       },
       meritList: ranked,
