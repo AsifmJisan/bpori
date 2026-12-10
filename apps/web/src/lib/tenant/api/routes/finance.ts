@@ -143,119 +143,40 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     const title = String(b.title ?? 'Fee Invoice').trim();
     const billingMonth = String(b.billingMonth ?? getLocalTodayIso().slice(0, 7));
     const dueDate = b.dueDate ? String(b.dueDate) : null;
+    const studentId = b.studentId ? String(b.studentId) : null;
+    const classId = b.classId && String(b.classId) !== 'all' ? String(b.classId) : null;
 
-    if (b.classId && !b.studentId) {
-      let stReq = supabase
-        .from('students')
-        .select('id')
-        .eq('institution_id', instId)
-        .eq('status', 'active');
-      if (String(b.classId) !== 'all') stReq = stReq.eq('class_id', String(b.classId));
-      const { data: stRows, error: stErr } = await stReq;
-      if (stErr) throw new Error(stErr.message);
-      if (!stRows || stRows.length === 0) {
-        throw new Error('No active students found in the selected class.');
-      }
-      const rows = stRows.map((s) => ({
-        institution_id: instId,
-        student_id: s.id,
-        title,
-        category,
-        billing_month: billingMonth,
-        amount,
-        paid_amount: 0,
-        status: 'unpaid',
-        due_date: dueDate,
-      }));
-      const { error: insErr } = await supabase
-        .from('fee_records')
-        .insert(rows);
-      if (insErr) throw new Error(insErr.message);
-      return { createdCount: rows.length };
+    if (!studentId && !b.classId) {
+      throw new Error('Select a student or class.');
     }
 
-    const studentId = String(b.studentId ?? '');
-    if (!studentId) throw new Error('Select a student or class.');
-    const { data, error } = await supabase
-      .from('fee_records')
-      .insert({
-        institution_id: instId,
-        student_id: studentId,
-        title,
-        category,
-        billing_month: billingMonth,
-        amount,
-        paid_amount: 0,
-        status: 'unpaid',
-        due_date: dueDate,
-      })
-      .select('*')
-      .single();
+    const { data, error } = await supabase.rpc('create_fee_invoices', {
+      p_institution_id: instId,
+      p_student_id: studentId,
+      p_class_id: studentId ? null : classId,
+      p_category: category,
+      p_title: title,
+      p_amount: amount,
+      p_due_date: dueDate,
+      p_billing_month: billingMonth,
+    });
     if (error) throw new Error(error.message);
-    return { invoice: data, createdCount: 1 };
+    return data;
   }
 
   if (pathname === '/finance/invoices/generate-monthly' && method === 'POST') {
     const billingMonth = String(b.billingMonth ?? getLocalTodayIso().slice(0, 7));
-    const classId = String(b.classId ?? 'all');
+    const classId = b.classId && String(b.classId) !== 'all' ? String(b.classId) : null;
     const dueDate = b.dueDate ? String(b.dueDate) : null;
 
-    let stReq = supabase
-      .from('students')
-      .select('id, class_id, classes(name, monthly_fee)')
-      .eq('institution_id', instId)
-      .eq('status', 'active');
-    if (classId !== 'all') stReq = stReq.eq('class_id', classId);
-
-    const [{ data: stRows, error: stErr }, { data: existingRows, error: exErr }] = await Promise.all([
-      stReq,
-      supabase
-        .from('fee_records')
-        .select('student_id')
-        .eq('institution_id', instId)
-        .eq('category', 'tuition')
-        .eq('billing_month', billingMonth),
-    ]);
-    if (stErr) throw new Error(stErr.message);
-    if (exErr) throw new Error(exErr.message);
-
-    const alreadyBilled = new Set((existingRows ?? []).map((r) => String(r.student_id)));
-    const inserts: Tables['fee_records']['Insert'][] = [];
-    let skippedCount = 0;
-
-    for (const st of (stRows ?? []) as Record<string, unknown>[]) {
-      const sid = String(st.id);
-      if (alreadyBilled.has(sid)) {
-        skippedCount++;
-        continue;
-      }
-      const cls = (Array.isArray(st.classes) ? st.classes[0] : st.classes) as Record<string, unknown> | null;
-      const monthlyFee = Number(cls?.monthly_fee ?? 0);
-      if (monthlyFee <= 0) {
-        skippedCount++;
-        continue;
-      }
-      inserts.push({
-        institution_id: instId,
-        student_id: sid,
-        title: `Tuition Fee (${billingMonth})`,
-        category: 'tuition',
-        billing_month: billingMonth,
-        amount: monthlyFee,
-        paid_amount: 0,
-        status: 'unpaid',
-        due_date: dueDate,
-      });
-    }
-
-    if (inserts.length > 0) {
-      const { error: insErr } = await supabase
-        .from('fee_records')
-        .insert(inserts);
-      if (insErr) throw new Error(insErr.message);
-    }
-
-    return { createdCount: inserts.length, skippedCount };
+    const { data, error } = await supabase.rpc('generate_monthly_fees', {
+      p_institution_id: instId,
+      p_billing_month: billingMonth,
+      p_class_id: classId,
+      p_due_date: dueDate,
+    });
+    if (error) throw new Error(error.message);
+    return data;
   }
 
   if (pathname.startsWith('/finance/invoices/') && method === 'DELETE') {

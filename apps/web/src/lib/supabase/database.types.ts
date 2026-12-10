@@ -760,6 +760,28 @@ export interface Database {
         };
         Returns: Json;
       };
+      generate_monthly_fees: {
+        Args: {
+          p_institution_id: string;
+          p_billing_month: string;
+          p_class_id?: string | null;
+          p_due_date?: string | null;
+        };
+        Returns: Json;
+      };
+      create_fee_invoices: {
+        Args: {
+          p_institution_id: string;
+          p_student_id?: string | null;
+          p_class_id?: string | null;
+          p_category?: string;
+          p_title?: string;
+          p_amount?: number;
+          p_due_date?: string | null;
+          p_billing_month?: string | null;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

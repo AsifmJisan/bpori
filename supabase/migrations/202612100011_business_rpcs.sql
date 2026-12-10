@@ -772,3 +772,228 @@ $$;
 
 revoke all on function public.save_marks_bulk(uuid, uuid, uuid, jsonb) from public, anon;
 grant execute on function public.save_marks_bulk(uuid, uuid, uuid, jsonb) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 4. generate_monthly_fees, create_fee_invoices & double-billing guard index
+-- ----------------------------------------------------------------------------
+create unique index if not exists fee_records_tuition_month_uidx
+  on public.fee_records (institution_id, student_id, billing_month)
+  where category = 'tuition';
+
+create or replace function public.generate_monthly_fees(
+  p_institution_id uuid,
+  p_billing_month text,
+  p_class_id uuid default null,
+  p_due_date date default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caller uuid := (select auth.uid());
+  v_actor_role text;
+  v_month text := coalesce(nullif(trim(p_billing_month), ''), to_char(timezone('utc', now()), 'YYYY-MM'));
+  v_total integer := 0;
+  v_created integer := 0;
+  v_skipped integer := 0;
+begin
+  v_actor_role := private.require_institution_permission(p_institution_id, 'manage_payments');
+
+  if p_class_id is not null and not exists (
+    select 1 from public.classes c
+    where c.id = p_class_id and c.institution_id = p_institution_id
+  ) then
+    raise exception 'Class not found in this institution.';
+  end if;
+
+  select count(*) into v_total
+  from public.students s
+  where s.institution_id = p_institution_id
+    and s.status = 'active'
+    and (p_class_id is null or s.class_id = p_class_id);
+
+  insert into public.fee_records (
+    institution_id,
+    student_id,
+    title,
+    category,
+    billing_month,
+    amount,
+    paid_amount,
+    status,
+    due_date
+  )
+  select
+    p_institution_id,
+    s.id,
+    'Tuition Fee (' || v_month || ')',
+    'tuition',
+    v_month,
+    c.monthly_fee,
+    0,
+    'unpaid',
+    p_due_date
+  from public.students s
+  join public.classes c on c.id = s.class_id and c.institution_id = s.institution_id
+  where s.institution_id = p_institution_id
+    and s.status = 'active'
+    and (p_class_id is null or s.class_id = p_class_id)
+    and c.monthly_fee > 0
+  on conflict (institution_id, student_id, billing_month) where category = 'tuition' do nothing;
+
+  get diagnostics v_created = row_count;
+  v_skipped := greatest(0, v_total - v_created);
+
+  insert into public.audit_logs (institution_id, actor_user_id, actor_role, action, target_table, target_id, metadata)
+  values (
+    p_institution_id,
+    v_caller,
+    v_actor_role,
+    'generate_monthly_fees',
+    'fee_records',
+    v_month,
+    jsonb_build_object('billing_month', v_month, 'class_id', p_class_id, 'created', v_created, 'skipped', v_skipped)
+  );
+
+  return jsonb_build_object('createdCount', v_created, 'skippedCount', v_skipped);
+end;
+$$;
+
+revoke all on function public.generate_monthly_fees(uuid, text, uuid, date) from public, anon;
+grant execute on function public.generate_monthly_fees(uuid, text, uuid, date) to authenticated;
+
+create or replace function public.create_fee_invoices(
+  p_institution_id uuid,
+  p_student_id uuid default null,
+  p_class_id uuid default null,
+  p_category text default 'tuition',
+  p_title text default 'Fee Invoice',
+  p_amount numeric default 0,
+  p_due_date date default null,
+  p_billing_month text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caller uuid := (select auth.uid());
+  v_actor_role text;
+  v_category text := coalesce(nullif(trim(p_category), ''), 'tuition');
+  v_title text := coalesce(nullif(trim(p_title), ''), 'Fee Invoice');
+  v_month text := coalesce(nullif(trim(p_billing_month), ''), to_char(timezone('utc', now()), 'YYYY-MM'));
+  v_invoice public.fee_records%rowtype;
+  v_created integer := 0;
+begin
+  v_actor_role := private.require_institution_permission(p_institution_id, 'manage_payments');
+
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'Invoice amount must be greater than 0.';
+  end if;
+
+  if p_student_id is not null then
+    if not exists (
+      select 1 from public.students s
+      where s.id = p_student_id and s.institution_id = p_institution_id
+    ) then
+      raise exception 'Student not found in this institution.';
+    end if;
+
+    insert into public.fee_records (
+      institution_id,
+      student_id,
+      title,
+      category,
+      billing_month,
+      amount,
+      paid_amount,
+      status,
+      due_date
+    )
+    values (
+      p_institution_id,
+      p_student_id,
+      v_title,
+      v_category,
+      v_month,
+      p_amount,
+      0,
+      'unpaid',
+      p_due_date
+    )
+    returning * into v_invoice;
+
+    insert into public.audit_logs (institution_id, actor_user_id, actor_role, action, target_table, target_id, metadata)
+    values (
+      p_institution_id,
+      v_caller,
+      v_actor_role,
+      'create_fee_invoices',
+      'fee_records',
+      v_invoice.id::text,
+      jsonb_build_object('student_id', p_student_id, 'amount', p_amount, 'category', v_category)
+    );
+
+    return jsonb_build_object('invoice', to_jsonb(v_invoice), 'createdCount', 1);
+  end if;
+
+  if p_class_id is not null and not exists (
+    select 1 from public.classes c
+    where c.id = p_class_id and c.institution_id = p_institution_id
+  ) then
+    raise exception 'Class not found in this institution.';
+  end if;
+
+  insert into public.fee_records (
+    institution_id,
+    student_id,
+    title,
+    category,
+    billing_month,
+    amount,
+    paid_amount,
+    status,
+    due_date
+  )
+  select
+    p_institution_id,
+    s.id,
+    v_title,
+    v_category,
+    v_month,
+    p_amount,
+    0,
+    'unpaid',
+    p_due_date
+  from public.students s
+  where s.institution_id = p_institution_id
+    and s.status = 'active'
+    and (p_class_id is null or s.class_id = p_class_id)
+  on conflict (institution_id, student_id, billing_month) where category = 'tuition' do nothing;
+
+  get diagnostics v_created = row_count;
+
+  if v_created = 0 then
+    raise exception 'No active students found in the selected class.';
+  end if;
+
+  insert into public.audit_logs (institution_id, actor_user_id, actor_role, action, target_table, target_id, metadata)
+  values (
+    p_institution_id,
+    v_caller,
+    v_actor_role,
+    'create_fee_invoices',
+    'fee_records',
+    coalesce(p_class_id::text, 'all'),
+    jsonb_build_object('class_id', p_class_id, 'amount', p_amount, 'category', v_category, 'createdCount', v_created)
+  );
+
+  return jsonb_build_object('createdCount', v_created);
+end;
+$$;
+
+revoke all on function public.create_fee_invoices(uuid, uuid, uuid, text, text, numeric, date, text) from public, anon;
+grant execute on function public.create_fee_invoices(uuid, uuid, uuid, text, text, numeric, date, text) to authenticated;
