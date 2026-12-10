@@ -1,4 +1,3 @@
-import { generateCode } from '@/lib/utils/ids';
 import { getLocalTodayIso } from '../format';
 import type { RouteContext, RouteRequest, Tables } from '../types';
 
@@ -306,79 +305,16 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
       throw new Error('Please enter a valid payment amount greater than 0.');
     }
 
-    const { data: openInvoices, error: invReadErr } = await supabase
-      .from('fee_records')
-      .select('*')
-      .eq('institution_id', instId)
-      .eq('student_id', studentId)
-      .neq('status', 'paid')
-      .order('created_at', { ascending: true });
-    if (invReadErr) throw new Error(invReadErr.message);
-
-    let remaining = payAmount;
-    let primaryInvoiceId: string | null = null;
-    for (const inv of openInvoices ?? []) {
-      if (remaining <= 0) break;
-      const total = Number(inv.amount);
-      const paid = Number(inv.paid_amount);
-      const due = Math.max(0, total - paid);
-      if (due <= 0) continue;
-      if (!primaryInvoiceId) primaryInvoiceId = inv.id;
-
-      const apply = Math.min(remaining, due);
-      const newPaid = paid + apply;
-      const { error: updErr } = await supabase
-        .from('fee_records')
-        .update({
-          paid_amount: newPaid,
-          status: newPaid >= total ? 'paid' : 'partial',
-        })
-        .eq('id', inv.id)
-        .eq('institution_id', instId);
-      if (updErr) throw new Error(updErr.message);
-      remaining -= apply;
-    }
-
-    const receiptNo = generateCode(inst.shortName || 'BP');
-    const collectorName =
-      (session.user.user_metadata?.full_name as string | undefined) ||
-      session.user.email?.split('@')[0] ||
-      'Administrator';
-
-    const { data: payment, error } = await supabase
-      .from('student_fee_payments')
-      .insert({
-        institution_id: instId,
-        receipt_no: receiptNo,
-        student_id: studentId,
-        fee_record_id: primaryInvoiceId,
-        amount: payAmount,
-        method: methodName as Tables['student_fee_payments']['Row']['method'],
-        collected_by_name: collectorName,
-        collected_by: session.user.id,
-        notes,
-      })
-      .select('*')
-      .single();
+    const { data, error } = await supabase.rpc('collect_payment', {
+      p_institution_id: instId,
+      p_student_id: studentId,
+      p_amount: payAmount,
+      p_method: methodName,
+      p_notes: notes,
+      p_allow_advance: Boolean(b.allowAdvance ?? true),
+    });
     if (error) throw new Error(error.message);
-
-    return {
-      payment: {
-        receiptNo: payment.receipt_no,
-        amount: String(payment.amount),
-        method: payment.method,
-        paidAt: payment.paid_at,
-        collectedBy: payment.collected_by_name,
-        notes: payment.notes,
-      },
-      school: {
-        schoolName: inst.name,
-        address: inst.address,
-        phone: inst.phone,
-        website: inst.website || `https://bpori.com/${inst.slug}`,
-        establishedYear: inst.establishedYear,
-      },
-    };
+    return data;
   }
 
   if (pathname === '/finance/expenses' && method === 'GET') {

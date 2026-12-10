@@ -727,6 +727,17 @@ export interface Database {
         Args: { p_institution_id: string };
         Returns: Json;
       };
+      collect_payment: {
+        Args: {
+          p_institution_id: string;
+          p_student_id: string;
+          p_amount: number;
+          p_method?: string;
+          p_notes?: string;
+          p_allow_advance?: boolean;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;
