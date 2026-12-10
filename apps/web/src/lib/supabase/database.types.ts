@@ -802,6 +802,13 @@ export interface Database {
         };
         Returns: Json;
       };
+      link_teacher_to_member: {
+        Args: {
+          p_teacher_id: string;
+          p_member_id: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

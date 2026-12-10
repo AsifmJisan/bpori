@@ -2,7 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import React, { useCallback, useEffect, useState } from 'react';
-import { GraduationCap, Phone, Mail, Plus, UserPlus, X, Pencil, Trash2 } from 'lucide-react';
+import { GraduationCap, Phone, Mail, Plus, UserPlus, X, Pencil, Trash2, Link2 } from 'lucide-react';
 import { AppShell } from '@/components/tenant/AppShell';
 import { useTenant } from '@/lib/tenant/context';
 import { tenantApiFetch, formatBDT } from '@/lib/tenant/api';
@@ -19,6 +19,7 @@ interface TeacherItem {
   qualification: string;
   salary: string;
   status?: string;
+  memberId?: string | null;
 }
 
 interface PortalMember {
@@ -56,6 +57,9 @@ export default function TeachersPage() {
   const [assignDesignation, setAssignDesignation] = useState('Assistant Teacher');
   const [assignSubject, setAssignSubject] = useState('General');
   const [assignMsg, setAssignMsg] = useState('');
+  const [linkTarget, setLinkTarget] = useState<TeacherItem | null>(null);
+  const [linkMemberId, setLinkMemberId] = useState('');
+  const [linking, setLinking] = useState(false);
 
   const loadAll = useCallback(async () => {
     if (!schoolSlug) return;
@@ -232,6 +236,27 @@ export default function TeachersPage() {
     }
   }
 
+  async function handleLinkMember(e: React.FormEvent) {
+    e.preventDefault();
+    if (!linkTarget || !linkMemberId) return;
+    setLinking(true);
+    setPageError('');
+    try {
+      const { error } = await getSupabaseClient().rpc('link_teacher_to_member', {
+        p_teacher_id: linkTarget.id,
+        p_member_id: linkMemberId,
+      });
+      if (error) throw new Error(error.message);
+      setLinkTarget(null);
+      setLinkMemberId('');
+      await loadAll();
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Unable to link teacher to portal account.');
+    } finally {
+      setLinking(false);
+    }
+  }
+
   const teacherMembers = members.filter((m) => m.role === 'teacher');
 
   return (
@@ -402,8 +427,67 @@ export default function TeachersPage() {
                     {formatBDT(t.salary)}
                   </span>
                 </div>
+                {canManageAccess && !t.memberId && teacherMembers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLinkTarget(t);
+                      setLinkMemberId(teacherMembers[0]?.member_id ?? '');
+                    }}
+                    className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-bold text-blue-800 hover:bg-blue-100"
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    <span>Link to portal account</span>
+                  </button>
+                )}
               </div>
             ))}
+          </div>
+        )}
+
+        {linkTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+            <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">Link Teacher to Portal Account</h2>
+                <button onClick={() => setLinkTarget(null)} className="text-slate-400">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <form onSubmit={handleLinkMember} className="space-y-3 text-xs">
+                <p className="text-slate-600">
+                  Select the portal account for <strong>{linkTarget.name}</strong> ({linkTarget.employeeCode}):
+                </p>
+                <select
+                  required
+                  value={linkMemberId}
+                  onChange={(e) => setLinkMemberId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-blue-700"
+                >
+                  {teacherMembers.map((m) => (
+                    <option key={m.member_id} value={m.member_id}>
+                      {m.full_name || m.email} ({m.email})
+                    </option>
+                  ))}
+                </select>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setLinkTarget(null)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={linking}
+                    className="rounded-xl bg-blue-700 px-5 py-2 font-bold text-white hover:bg-blue-800 disabled:opacity-50"
+                  >
+                    {linking ? 'Linking…' : 'Link Account'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
 

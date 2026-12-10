@@ -21,6 +21,7 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
         salary: String(t.salary),
         status: t.status,
         joinedAt: t.joined_at,
+        memberId: t.member_id,
       })),
     };
   }
