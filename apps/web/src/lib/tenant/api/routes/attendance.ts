@@ -1,8 +1,8 @@
 import { getLocalTodayIso } from '../format';
-import type { RouteContext, RouteRequest, Tables } from '../types';
+import type { RouteContext, RouteRequest } from '../types';
 
 export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unknown | undefined> {
-  const { supabase, session, instId } = ctx;
+  const { supabase, instId } = ctx;
   const { pathname, method, query, body: b } = req;
 
   if (pathname === '/academics/attendance' && method === 'GET') {
@@ -43,61 +43,21 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
   }
 
   if (pathname === '/academics/attendance/bulk' && method === 'POST') {
-    const classId = String(b.classId ?? '');
+    const classId = b.classId ? String(b.classId) : null;
     const sectionId = b.sectionId ? String(b.sectionId) : null;
     const date = String(b.date ?? getLocalTodayIso());
     const entries = Array.isArray(b.entries) ? (b.entries as { studentId: string; status: string }[]) : [];
     if (entries.length === 0) return { ok: true, count: 0 };
 
-    const studentIds = entries.map((e) => e.studentId);
-    const { data: existingRows, error: exErr } = await supabase
-      .from('attendance')
-      .select('id, student_id')
-      .eq('institution_id', instId)
-      .eq('attendance_date', date)
-      .in('student_id', studentIds);
-    if (exErr) throw new Error(exErr.message);
-
-    const existingMap = new Map((existingRows ?? []).map((r) => [String(r.student_id), String(r.id)]));
-    const toInsert: Tables['attendance']['Insert'][] = [];
-    const toUpdate: { id: string; status: Tables['attendance']['Row']['status'] }[] = [];
-
-    for (const entry of entries) {
-      const existingId = existingMap.get(entry.studentId);
-      const entryStatus = entry.status as Tables['attendance']['Row']['status'];
-      if (existingId) {
-        toUpdate.push({ id: existingId, status: entryStatus });
-      } else {
-        toInsert.push({
-          institution_id: instId,
-          attendance_date: date,
-          target_type: 'student',
-          student_id: entry.studentId,
-          class_id: classId || null,
-          section_id: sectionId,
-          status: entryStatus,
-          marked_by: session.user.id,
-        });
-      }
-    }
-
-    if (toInsert.length > 0) {
-      const { error: insErr } = await supabase.from('attendance').insert(toInsert);
-      if (insErr) throw new Error(insErr.message);
-    }
-    if (toUpdate.length > 0) {
-      await Promise.all(
-        toUpdate.map(async (item) => {
-          const { error: upErr } = await supabase
-            .from('attendance')
-            .update({ status: item.status, marked_by: session.user.id })
-            .eq('id', item.id)
-            .eq('institution_id', instId);
-          if (upErr) throw new Error(upErr.message);
-        })
-      );
-    }
-    return { ok: true, count: entries.length };
+    const { data, error } = await supabase.rpc('save_attendance_bulk', {
+      p_institution_id: instId,
+      p_class_id: classId,
+      p_section_id: sectionId,
+      p_date: date,
+      p_entries: entries,
+    });
+    if (error) throw new Error(error.message);
+    return data;
   }
 
   return undefined;

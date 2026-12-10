@@ -1204,3 +1204,112 @@ $$;
 
 revoke all on function public.bulk_import_students(uuid, uuid, uuid, jsonb, boolean) from public, anon;
 grant execute on function public.bulk_import_students(uuid, uuid, uuid, jsonb, boolean) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 6. save_attendance_bulk
+-- ----------------------------------------------------------------------------
+create or replace function public.save_attendance_bulk(
+  p_institution_id uuid,
+  p_class_id uuid,
+  p_section_id uuid default null,
+  p_date date default current_date,
+  p_entries jsonb default '[]'::jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caller uuid := (select auth.uid());
+  v_actor_role text;
+  v_date date := coalesce(p_date, timezone('utc', now())::date);
+  v_bad_count integer := 0;
+  v_count integer := 0;
+begin
+  v_actor_role := private.require_institution_permission(p_institution_id, 'manage_attendance');
+
+  if p_entries is null or jsonb_typeof(p_entries) <> 'array' or jsonb_array_length(p_entries) = 0 then
+    return jsonb_build_object('ok', true, 'count', 0);
+  end if;
+
+  if p_class_id is not null and not exists (
+    select 1 from public.classes c
+    where c.id = p_class_id and c.institution_id = p_institution_id
+  ) then
+    raise exception 'Class not found in this institution.';
+  end if;
+
+  if p_section_id is not null and not exists (
+    select 1 from public.sections s
+    where s.id = p_section_id and s.institution_id = p_institution_id
+      and (p_class_id is null or s.class_id = p_class_id)
+  ) then
+    raise exception 'Section does not belong to this class and institution.';
+  end if;
+
+  select count(*) into v_bad_count
+  from jsonb_array_elements(p_entries) e
+  left join public.students s
+    on s.id = (e ->> 'studentId')::uuid
+   and s.institution_id = p_institution_id
+   and (p_class_id is null or s.class_id = p_class_id)
+  where s.id is null;
+
+  if v_bad_count > 0 then
+    raise exception 'One or more students do not belong to the selected class and institution.';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_entries) e
+    where lower(coalesce(e ->> 'status', '')) not in ('present', 'absent', 'late', 'excused', 'leave')
+  ) then
+    raise exception 'Invalid attendance status in entries.';
+  end if;
+
+  insert into public.attendance (
+    institution_id,
+    attendance_date,
+    target_type,
+    student_id,
+    class_id,
+    section_id,
+    status,
+    marked_by
+  )
+  select
+    p_institution_id,
+    v_date,
+    'student',
+    (e ->> 'studentId')::uuid,
+    p_class_id,
+    p_section_id,
+    lower(e ->> 'status'),
+    v_caller
+  from jsonb_array_elements(p_entries) e
+  on conflict (institution_id, student_id, attendance_date) where student_id is not null do update
+    set status = excluded.status,
+        class_id = excluded.class_id,
+        section_id = excluded.section_id,
+        marked_by = excluded.marked_by;
+
+  get diagnostics v_count = row_count;
+
+  insert into public.audit_logs (institution_id, actor_user_id, actor_role, action, target_table, target_id, metadata)
+  values (
+    p_institution_id,
+    v_caller,
+    v_actor_role,
+    'save_attendance_bulk',
+    'attendance',
+    v_date::text,
+    jsonb_build_object('class_id', p_class_id, 'section_id', p_section_id, 'date', v_date, 'count', v_count)
+  );
+
+  return jsonb_build_object('ok', true, 'count', v_count);
+end;
+$$;
+
+revoke all on function public.save_attendance_bulk(uuid, uuid, uuid, date, jsonb) from public, anon;
+grant execute on function public.save_attendance_bulk(uuid, uuid, uuid, date, jsonb) to authenticated;

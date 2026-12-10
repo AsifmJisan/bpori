@@ -792,6 +792,16 @@ export interface Database {
         };
         Returns: Json;
       };
+      save_attendance_bulk: {
+        Args: {
+          p_institution_id: string;
+          p_class_id: string | null;
+          p_section_id?: string | null;
+          p_date?: string;
+          p_entries?: Json;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;
