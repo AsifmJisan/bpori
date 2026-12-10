@@ -297,6 +297,14 @@ export interface Database {
           created_at: string;
         }
       >;
+      institution_counters: TableDef<
+        {
+          institution_id: string;
+          kind: string;
+          year: number;
+          last_value: number;
+        }
+      >;
       institution_members: TableDef<
         {
           id: string;
