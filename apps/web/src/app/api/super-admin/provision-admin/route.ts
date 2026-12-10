@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/supabase/client';
+import { getSupabaseAnonKey, getSupabaseUrl } from '@/lib/config/env';
 
 /**
  * Server-side Super Admin helper to create or link an Institution Admin account.
@@ -15,7 +15,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Missing Authorization token' }, { status: 401 });
   }
 
-  const callerClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  const supabaseUrl = getSupabaseUrl();
+  const callerClient = createClient(supabaseUrl, getSupabaseAnonKey(), {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
 
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (serviceRoleKey) {
-    const adminClient = createClient(SUPABASE_URL, serviceRoleKey, {
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 

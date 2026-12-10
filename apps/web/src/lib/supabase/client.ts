@@ -1,12 +1,5 @@
 import { createClient, type AuthChangeEvent, type Session, type SupabaseClient } from '@supabase/supabase-js';
-
-// Public values only. The publishable/anon key is safe in browser code; RLS protects all data.
-// NEVER put the service_role or secret key here or anywhere in the frontend.
-export const SUPABASE_URL =
-  process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'https://dlxefnznmhinzhdpdccg.supabase.co';
-export const SUPABASE_ANON_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? 'sb_publishable_yQn3djw1riagyM5z7jq_Hg_an5pwHtt';
-export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://www.bpori.com';
+import { getSiteUrl, getSupabaseAnonKey, getSupabaseUrl } from '@/lib/config/env';
 
 const PERSIST_FLAG = 'bpori_persist';
 const OK_HOSTS = ['bpori.com', 'www.bpori.com', 'localhost', '127.0.0.1'];
@@ -65,7 +58,7 @@ let client: SupabaseClient | null = null;
 
 export function getSupabaseClient(): SupabaseClient {
   if (!client) {
-    client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    client = createClient(getSupabaseUrl(), getSupabaseAnonKey(), {
       auth: {
         storage: authStorage,
         persistSession: true,
@@ -88,8 +81,9 @@ export function setRemember(on: boolean): void {
 }
 
 function getRedirectOrigin(): string {
-  if (typeof window === 'undefined') return SITE_URL;
-  return isAllowedHost(window.location.hostname) ? window.location.origin : SITE_URL;
+  const siteUrl = getSiteUrl();
+  if (typeof window === 'undefined') return siteUrl;
+  return isAllowedHost(window.location.hostname) ? window.location.origin : siteUrl;
 }
 
 export interface UserProfile {
