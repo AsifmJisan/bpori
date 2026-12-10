@@ -751,6 +751,15 @@ export interface Database {
         };
         Returns: Json;
       };
+      save_marks_bulk: {
+        Args: {
+          p_institution_id: string;
+          p_exam_id: string;
+          p_subject_id: string;
+          p_entries: Json;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

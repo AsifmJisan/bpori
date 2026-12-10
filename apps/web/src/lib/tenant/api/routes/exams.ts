@@ -433,88 +433,14 @@ export async function handle(ctx: RouteContext, req: RouteRequest): Promise<unkn
     if (!subjectId) throw new Error('Subject is required.');
     if (entries.length === 0) throw new Error('Enter marks for at least one student.');
 
-    const [{ data: subj, error: subErr }, { data: scaleRow }] = await Promise.all([
-      supabase.from('subjects').select('*').eq('institution_id', instId).eq('id', subjectId).maybeSingle(),
-      supabase
-        .from('grading_scales')
-        .select('rules')
-        .eq('institution_id', instId)
-        .order('is_default', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-    ]);
-    if (subErr) throw new Error(subErr.message);
-    if (!subj) throw new Error('Subject not found.');
-
-    const rules = (Array.isArray(scaleRow?.rules) ? scaleRow.rules : DEFAULT_GRADING_RULES) as GradingRule[];
-    const fullMarks = Number(subj.max_marks ?? 100);
-    const passMarks = Number(subj.pass_marks ?? 33);
-    const maxPractical = Number(subj.practical_marks ?? 0);
-    const maxWritten = Math.max(0, fullMarks - maxPractical);
-
-    let { data: examSubj } = await supabase
-      .from('exam_subjects')
-      .select('id, full_marks, pass_marks, practical_full_marks')
-      .eq('institution_id', instId)
-      .eq('examination_id', examId)
-      .eq('subject_id', subjectId)
-      .maybeSingle();
-
-    if (!examSubj) {
-      const { data: createdEs, error: esErr } = await supabase
-        .from('exam_subjects')
-        .insert({
-          institution_id: instId,
-          examination_id: examId,
-          subject_id: subjectId,
-          full_marks: Math.round(fullMarks),
-          pass_marks: Math.round(passMarks),
-          practical_full_marks: Math.round(maxPractical),
-        })
-        .select('id, full_marks, pass_marks, practical_full_marks')
-        .single();
-      if (esErr) throw new Error(esErr.message);
-      examSubj = createdEs;
-    }
-
-    const markStatus: Tables['marks']['Row']['status'] =
-      auth.user.role === 'teacher' ? 'submitted' : 'published';
-    const upserts = entries.map((entry) => {
-      const written = Number(entry.marksObtained ?? 0);
-      const practical = maxPractical > 0 ? Number(entry.practicalMarks ?? 0) : 0;
-      const total = written + practical;
-      if (!Number.isFinite(written) || written < 0 || written > (maxPractical > 0 ? maxWritten : fullMarks)) {
-        throw new Error(`Written marks must be between 0 and ${maxPractical > 0 ? maxWritten : fullMarks}.`);
-      }
-      if (!Number.isFinite(practical) || practical < 0 || practical > maxPractical) {
-        throw new Error(`Practical marks must be between 0 and ${maxPractical}.`);
-      }
-      const { grade, gpa } = computeGradeFromRules(
-        total,
-        Number(examSubj.full_marks || fullMarks),
-        Number(examSubj.pass_marks ?? passMarks),
-        rules
-      );
-      return {
-        institution_id: instId,
-        examination_id: examId,
-        exam_subject_id: examSubj.id,
-        student_id: entry.studentId,
-        marks_obtained: written,
-        practical_marks: practical,
-        grade,
-        gpa,
-        status: markStatus,
-        entered_by: session.user.id,
-        edited_by: session.user.id,
-      };
+    const { data, error } = await supabase.rpc('save_marks_bulk', {
+      p_institution_id: instId,
+      p_exam_id: examId,
+      p_subject_id: subjectId,
+      p_entries: entries,
     });
-
-    const { error: markErr } = await supabase
-      .from('marks')
-      .upsert(upserts, { onConflict: 'institution_id,exam_subject_id,student_id' });
-    if (markErr) throw new Error(markErr.message);
-    return { ok: true, count: upserts.length };
+    if (error) throw new Error(error.message);
+    return data;
   }
 
   if (pathname.match(/^\/academics\/exams\/[^/]+\/marks$/) && method === 'POST') {

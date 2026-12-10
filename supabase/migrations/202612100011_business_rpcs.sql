@@ -499,3 +499,276 @@ $$;
 
 revoke all on function public.enroll_admission(uuid, uuid, uuid, uuid, text, text, text, numeric) from public, anon;
 grant execute on function public.enroll_admission(uuid, uuid, uuid, uuid, text, text, text, numeric) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 3. private.grade_for & public.save_marks_bulk
+-- ----------------------------------------------------------------------------
+create or replace function private.grade_for(
+  p_total numeric,
+  p_full numeric,
+  p_pass numeric,
+  p_rules jsonb default null
+)
+returns table (grade text, gpa numeric)
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v_rules jsonb := case
+    when p_rules is not null and jsonb_typeof(p_rules) = 'array' and jsonb_array_length(p_rules) > 0
+      then p_rules
+    else '[
+      {"min":80,"max":100,"grade":"A+","gpa":5.0},
+      {"min":70,"max":79,"grade":"A","gpa":4.0},
+      {"min":60,"max":69,"grade":"A-","gpa":3.5},
+      {"min":50,"max":59,"grade":"B","gpa":3.0},
+      {"min":40,"max":49,"grade":"C","gpa":2.0},
+      {"min":33,"max":39,"grade":"D","gpa":1.0},
+      {"min":0,"max":32,"grade":"F","gpa":0.0}
+    ]'::jsonb
+  end;
+  v_pct numeric;
+  v_rule jsonb;
+begin
+  if p_full <= 0 or p_total < p_pass then
+    select r ->> 'grade', (r ->> 'gpa')::numeric
+    into grade, gpa
+    from jsonb_array_elements(v_rules) r
+    where coalesce((r ->> 'gpa')::numeric, 0) = 0 or (r ->> 'grade') = 'F'
+    limit 1;
+
+    grade := coalesce(grade, 'F');
+    gpa := coalesce(gpa, 0.0);
+    return next;
+    return;
+  end if;
+
+  v_pct := (p_total / p_full) * 100.0;
+
+  for v_rule in
+    select r
+    from jsonb_array_elements(v_rules) r
+    order by (r ->> 'min')::numeric desc
+  loop
+    if v_pct >= (v_rule ->> 'min')::numeric then
+      grade := v_rule ->> 'grade';
+      gpa := (v_rule ->> 'gpa')::numeric;
+      return next;
+      return;
+    end if;
+  end loop;
+
+  grade := 'F';
+  gpa := 0.0;
+  return next;
+end;
+$$;
+
+revoke all on function private.grade_for(numeric, numeric, numeric, jsonb) from public, anon, authenticated;
+
+create or replace function public.save_marks_bulk(
+  p_institution_id uuid,
+  p_exam_id uuid,
+  p_subject_id uuid,
+  p_entries jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caller uuid := (select auth.uid());
+  v_actor_role text;
+  v_exam public.examinations%rowtype;
+  v_subj public.subjects%rowtype;
+  v_exam_subj public.exam_subjects%rowtype;
+  v_rules jsonb;
+  v_full_marks numeric;
+  v_pass_marks numeric;
+  v_max_practical numeric;
+  v_max_written numeric;
+  v_mark_status text;
+  v_entry jsonb;
+  v_student_id uuid;
+  v_written numeric;
+  v_practical numeric;
+  v_total numeric;
+  v_grade text;
+  v_gpa numeric;
+  v_count integer := 0;
+  v_has_assignments boolean := false;
+begin
+  v_actor_role := private.require_institution_permission(p_institution_id, 'enter_marks');
+
+  if p_entries is null or jsonb_typeof(p_entries) <> 'array' or jsonb_array_length(p_entries) = 0 then
+    raise exception 'Enter marks for at least one student.';
+  end if;
+
+  select * into v_exam
+  from public.examinations
+  where id = p_exam_id and institution_id = p_institution_id;
+
+  if v_exam.id is null then
+    raise exception 'Examination not found in this institution.';
+  end if;
+
+  select * into v_subj
+  from public.subjects
+  where id = p_subject_id and institution_id = p_institution_id;
+
+  if v_subj.id is null then
+    raise exception 'Subject not found in this institution.';
+  end if;
+
+  if v_actor_role = 'teacher' then
+    select exists (
+      select 1
+      from public.teacher_assignments ta
+      join public.teachers t on t.id = ta.teacher_id
+      join public.institution_members im on im.id = t.member_id
+      where ta.institution_id = p_institution_id
+        and im.institution_id = p_institution_id
+        and im.user_id = v_caller
+        and im.is_active = true
+    ) into v_has_assignments;
+
+    if v_has_assignments then
+      if not exists (
+        select 1
+        from public.teacher_assignments ta
+        join public.teachers t on t.id = ta.teacher_id
+        join public.institution_members im on im.id = t.member_id
+        where ta.institution_id = p_institution_id
+          and im.institution_id = p_institution_id
+          and im.user_id = v_caller
+          and im.is_active = true
+          and ta.class_id = v_subj.class_id
+          and (ta.subject_id = p_subject_id or ta.subject_id is null)
+      ) then
+        raise exception 'You are not assigned to enter marks for this class or subject.';
+      end if;
+    end if;
+  end if;
+
+  select gs.rules into v_rules
+  from public.grading_scales gs
+  where gs.institution_id = p_institution_id
+  order by gs.is_default desc
+  limit 1;
+
+  v_full_marks := coalesce(v_subj.max_marks, 100);
+  v_pass_marks := coalesce(v_subj.pass_marks, 33);
+  v_max_practical := coalesce(v_subj.practical_marks, 0);
+  v_max_written := greatest(0, v_full_marks - v_max_practical);
+
+  select * into v_exam_subj
+  from public.exam_subjects
+  where institution_id = p_institution_id
+    and examination_id = p_exam_id
+    and subject_id = p_subject_id;
+
+  if v_exam_subj.id is null then
+    insert into public.exam_subjects (
+      institution_id,
+      examination_id,
+      subject_id,
+      full_marks,
+      pass_marks,
+      practical_full_marks
+    )
+    values (
+      p_institution_id,
+      p_exam_id,
+      p_subject_id,
+      round(v_full_marks)::integer,
+      round(v_pass_marks)::integer,
+      round(v_max_practical)::integer
+    )
+    on conflict (institution_id, examination_id, subject_id) do update
+      set full_marks = excluded.full_marks
+    returning * into v_exam_subj;
+  end if;
+
+  v_mark_status := case when v_actor_role = 'teacher' then 'submitted' else 'published' end;
+
+  for v_entry in select * from jsonb_array_elements(p_entries)
+  loop
+    v_student_id := (v_entry ->> 'studentId')::uuid;
+    if not exists (
+      select 1 from public.students s
+      where s.id = v_student_id and s.institution_id = p_institution_id
+    ) then
+      raise exception 'Student % does not belong to this institution.', v_student_id;
+    end if;
+
+    v_written := coalesce((v_entry ->> 'marksObtained')::numeric, 0);
+    v_practical := case when v_max_practical > 0 then coalesce((v_entry ->> 'practicalMarks')::numeric, 0) else 0 end;
+
+    if v_written < 0 or v_written > (case when v_max_practical > 0 then v_max_written else v_full_marks end) then
+      raise exception 'Written marks must be between 0 and %.', (case when v_max_practical > 0 then v_max_written else v_full_marks end);
+    end if;
+
+    if v_practical < 0 or v_practical > v_max_practical then
+      raise exception 'Practical marks must be between 0 and %.', v_max_practical;
+    end if;
+
+    v_total := v_written + v_practical;
+    select g.grade, g.gpa into v_grade, v_gpa
+    from private.grade_for(v_total, coalesce(nullif(v_exam_subj.full_marks, 0), v_full_marks), coalesce(v_exam_subj.pass_marks, v_pass_marks), v_rules) g;
+
+    insert into public.marks (
+      institution_id,
+      examination_id,
+      exam_subject_id,
+      student_id,
+      marks_obtained,
+      practical_marks,
+      grade,
+      gpa,
+      status,
+      entered_by,
+      edited_by
+    )
+    values (
+      p_institution_id,
+      p_exam_id,
+      v_exam_subj.id,
+      v_student_id,
+      v_written,
+      v_practical,
+      v_grade,
+      v_gpa,
+      v_mark_status,
+      v_caller,
+      v_caller
+    )
+    on conflict (institution_id, exam_subject_id, student_id) do update
+      set marks_obtained = excluded.marks_obtained,
+          practical_marks = excluded.practical_marks,
+          grade = excluded.grade,
+          gpa = excluded.gpa,
+          status = excluded.status,
+          edited_by = excluded.edited_by;
+
+    v_count := v_count + 1;
+  end loop;
+
+  insert into public.audit_logs (institution_id, actor_user_id, actor_role, action, target_table, target_id, metadata)
+  values (
+    p_institution_id,
+    v_caller,
+    v_actor_role,
+    'save_marks_bulk',
+    'marks',
+    p_exam_id::text,
+    jsonb_build_object('exam_id', p_exam_id, 'subject_id', p_subject_id, 'count', v_count)
+  );
+
+  return jsonb_build_object('ok', true, 'count', v_count);
+end;
+$$;
+
+revoke all on function public.save_marks_bulk(uuid, uuid, uuid, jsonb) from public, anon;
+grant execute on function public.save_marks_bulk(uuid, uuid, uuid, jsonb) to authenticated;
