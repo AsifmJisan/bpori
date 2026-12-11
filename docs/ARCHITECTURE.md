@@ -21,8 +21,7 @@ Bpori runs as a single Next.js 15 App Router application (`apps/web`) backed by 
 2. **Public Website Isolation**: Unauthenticated visitors (`anon`) have zero direct table access to `students`, `admissions`, `fee_records`, or `student_fee_payments`. Public landing pages and QR verifications execute tightly scoped `SECURITY DEFINER` RPCs filtered by active `slug`.
 3. **Zero Client Secret Exposure**: Browser code only uses `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. `SUPABASE_SERVICE_ROLE_KEY` is optional and server-only inside `/api/super-admin/provision-admin`.
 
-## 3. Deployment (Vercel / Cloudflare)
+## 3. Deployment (Vercel)
 
-- **Vercel**: Import repository with **Root Directory = `apps/web`** and **Framework Preset = `Next.js`**. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL`, and optionally `SUPABASE_SERVICE_ROLE_KEY`.
-- **Cloudflare Workers (`@opennextjs/cloudflare`)**: Build `pnpm install --frozen-lockfile && pnpm --filter @bpori/web build:cloudflare` and deploy `pnpm --filter @bpori/web exec wrangler deploy`.
-- **Supabase Redirect URLs**: Allow `https://bpori.com/auth-callback`, `https://www.bpori.com/auth-callback`, `https://<your-vercel-app>.vercel.app/**`, and `http://localhost:3005/**`.
+- **Vercel**: Import repository with **Root Directory = `apps/web`** and **Framework Preset = `Next.js`**. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL`, and server-only `SUPABASE_SERVICE_ROLE_KEY`.
+- **Supabase Redirect URLs**: Allow `https://bpori.com/auth-callback`, `https://www.bpori.com/auth-callback`, `https://*.vercel.app/**`, and `http://localhost:3005/**`.

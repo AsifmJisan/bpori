@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getSupabaseAnonKey, getSupabaseUrl } from '@/lib/config/env';
 
+export const runtime = 'nodejs';
+
 /**
  * Server-side Super Admin helper to create or link an Institution Admin account.
  * Verifies the caller's Supabase JWT and checks public.platform_admins before acting.

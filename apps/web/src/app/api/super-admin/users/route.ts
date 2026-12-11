@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getSupabaseAnonKey, getSupabaseUrl } from '@/lib/config/env';
 
+export const runtime = 'nodejs';
+
 /**
  * Server-side Super Admin user deletion endpoint (deletes auth.users + profiles).
  * Verifies the caller's Supabase JWT and checks public.platform_admins.
