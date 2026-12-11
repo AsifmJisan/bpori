@@ -119,7 +119,7 @@ begin
   values
     (v_inv1, v_inst_a, v_stu_a, 'Jan Fee', 'admission', '2026-01', 500, 0, 'unpaid', timezone('utc', now()) - interval '3 days'),
     (v_inv2, v_inst_a, v_stu_a, 'Feb Fee', 'exam', '2026-02', 500, 0, 'unpaid', timezone('utc', now()) - interval '2 days'),
-    (v_inv3, v_inst_a, v_stu_a, 'Mar Fee', 'library', '2026-03', 500, 0, 'unpaid', timezone('utc', now()) - interval '1 day');
+    (v_inv3, v_inst_a, v_stu_a, 'Mar Fee', 'other', '2026-03', 500, 0, 'unpaid', timezone('utc', now()) - interval '1 day');
 
   insert into public.admissions (id, institution_id, applicant_name, applying_class_id, guardian_name, guardian_phone, status)
   values (v_adm_a, v_inst_a, 'Applicant A', v_class_a1, 'Parent A', '01799999999', 'approved');
