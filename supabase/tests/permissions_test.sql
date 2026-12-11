@@ -18,12 +18,15 @@ declare
   v_teacher     uuid := '00000000-0000-0000-0000-000000000102';
   v_staff       uuid := '00000000-0000-0000-0000-000000000103';
   v_other       uuid := '00000000-0000-0000-0000-000000000104';
+  v_pending     uuid := '00000000-0000-0000-0000-000000000105';
   v_inst        uuid := '11111111-1111-1111-1111-111111111101';
   v_class       uuid := '33333333-3333-3333-3333-333333333101';
   v_subject     uuid := '44444444-4444-4444-4444-444444444101';
   v_exam        uuid := '55555555-5555-5555-5555-555555555101';
   v_exam_subj   uuid := '66666666-6666-6666-6666-666666666101';
   v_student     uuid := '77777777-7777-7777-7777-777777777101';
+  v_count       integer;
+  v_prof        public.profiles%rowtype;
   v_failed      boolean := false;
 begin
   -- Seed auth.users fixtures
@@ -31,8 +34,16 @@ begin
     (v_admin, 'perm-admin@bpori.com'),
     (v_teacher, 'perm-teacher@bpori.com'),
     (v_staff, 'perm-staff@bpori.com'),
-    (v_other, 'perm-other@bpori.com')
+    (v_other, 'perm-other@bpori.com'),
+    (v_pending, 'perm-pending@bpori.com')
   on conflict (id) do nothing;
+
+  insert into public.profiles (id, email, full_name, approval_status, is_active)
+  values (v_pending, 'perm-pending@bpori.com', 'Pending User', 'pending', false)
+  on conflict (id) do update
+    set approval_status = 'pending',
+        is_active = false,
+        approved_by = null;
 
   insert into public.institutions (id, slug, code, name, contact_person, phone, email, address, status)
   values (v_inst, 'perm-test-inst', 'PERM-1', 'Perm Test School', 'Admin', '01700000000', 'perm@bpori.com', 'Dhaka', 'active');
@@ -146,6 +157,46 @@ begin
   end;
   if not v_failed then
     raise exception 'FAIL TEST 3c: institution_admin was able to assign disallowed role student!';
+  end if;
+
+  begin
+    update public.institution_members
+    set role = 'super_admin'
+    where institution_id = v_inst and user_id = v_admin;
+    v_failed := false;
+  exception when raise_exception then
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'FAIL TEST 3d: institution_admin was able to set role super_admin!';
+  end if;
+
+  -- TEST 4: Pending user cannot set own profiles.approval_status / is_active / approved_by
+  perform set_config('request.jwt.claim.sub', v_pending::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_pending, 'role', 'authenticated')::text, true);
+
+  update public.profiles
+  set approval_status = 'approved',
+      is_active = true,
+      approved_by = v_pending
+  where id = v_pending;
+
+  select * into v_prof from public.profiles where id = v_pending;
+  if v_prof.approval_status <> 'pending' or v_prof.is_active <> false or v_prof.approved_by is not null then
+    raise exception 'FAIL TEST 4: Pending user modified own approval fields (status=%, active=%, approved_by=%)',
+      v_prof.approval_status, v_prof.is_active, v_prof.approved_by;
+  end if;
+
+  -- TEST 5: Teacher cannot update institution_members at all
+  perform set_config('request.jwt.claim.sub', v_teacher::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_teacher, 'role', 'authenticated')::text, true);
+
+  update public.institution_members
+  set role = 'institution_admin'
+  where institution_id = v_inst and user_id = v_teacher;
+  get diagnostics v_count = row_count;
+  if v_count <> 0 then
+    raise exception 'FAIL TEST 5: Teacher updated % institution_members rows!', v_count;
   end if;
 
   reset role;

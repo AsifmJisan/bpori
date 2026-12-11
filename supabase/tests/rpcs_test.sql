@@ -34,6 +34,8 @@ declare
   v_exam_a2      uuid := '55555555-5555-5555-5555-555555555202';
   v_stu_a        uuid := '66666666-6666-6666-6666-666666666201';
   v_stu_b        uuid := '66666666-6666-6666-6666-666666666202';
+  v_stu_a2       uuid := '66666666-6666-6666-6666-666666666203';
+  v_staff_add    uuid := '00000000-0000-0000-0000-000000000205';
   v_adm_a        uuid := '77777777-7777-7777-7777-777777777201';
   v_teacher_row  uuid := '88888888-8888-8888-8888-888888888201';
   v_member_tch   uuid;
@@ -48,6 +50,7 @@ declare
   v_paid2        numeric;
   v_paid3        numeric;
   v_count        integer;
+  v_att_status   text;
   v_failed       boolean := false;
 begin
   -- Seed fixtures as postgres
@@ -55,7 +58,8 @@ begin
     (v_admin_a, 'rpc-admin-a@bpori.com'),
     (v_staff_a, 'rpc-staff-a@bpori.com'),
     (v_teacher_a, 'rpc-teacher-a@bpori.com'),
-    (v_admin_b, 'rpc-admin-b@bpori.com')
+    (v_admin_b, 'rpc-admin-b@bpori.com'),
+    (v_staff_add, 'rpc-staff-add@bpori.com')
   on conflict (id) do nothing;
 
   insert into public.subscription_plans (id, code, name, price_bdt, duration_days, student_limit, staff_limit)
@@ -75,7 +79,8 @@ begin
   insert into public.institution_members (institution_id, user_id, role, permissions, is_active)
   values
     (v_inst_a, v_admin_a, 'institution_admin', '{}'::jsonb, true),
-    (v_inst_a, v_staff_a, 'staff', '{"manage_payments": false}'::jsonb, true),
+    (v_inst_a, v_staff_a, 'staff', '{"manage_payments": false, "bulk_import": false, "add_students": false}'::jsonb, true),
+    (v_inst_a, v_staff_add, 'staff', '{"bulk_import": false, "add_students": true}'::jsonb, true),
     (v_inst_b, v_admin_b, 'institution_admin', '{}'::jsonb, true);
 
   insert into public.institution_members (institution_id, user_id, role, permissions, is_active)
@@ -107,6 +112,7 @@ begin
   insert into public.students (id, institution_id, student_code, full_name, class_id, roll_number, status)
   values
     (v_stu_a, v_inst_a, 'RPCA-001', 'Student A', v_class_a1, '1', 'active'),
+    (v_stu_a2, v_inst_a, 'RPCA-002', 'Student A2', v_class_a2, '1', 'active'),
     (v_stu_b, v_inst_b, 'RPCB-001', 'Student B', v_class_b, '1', 'active');
 
   insert into public.fee_records (id, institution_id, student_id, title, category, billing_month, amount, paid_amount, status, created_at)
@@ -287,6 +293,115 @@ begin
   end;
   if not v_failed then
     raise exception 'FAIL TEST 10: Teacher saved marks for an unassigned class!';
+  end if;
+
+  -- TEST 11 (2a): save_marks_bulk rejects student in wrong class & malformed studentId
+  perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin_a, 'role', 'authenticated')::text, true);
+
+  begin
+    perform public.save_marks_bulk(
+      v_inst_a,
+      v_exam_a1,
+      v_subj_a1,
+      jsonb_build_array(jsonb_build_object('studentId', v_stu_a2, 'marksObtained', 75))
+    );
+    v_failed := false;
+  exception when raise_exception then
+    if sqlerrm not like '%is not in the class of this subject%' then
+      raise exception 'FAIL TEST 11a: Unexpected error: %', sqlerrm;
+    end if;
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'FAIL TEST 11a: Student from wrong class was accepted in save_marks_bulk!';
+  end if;
+
+  begin
+    perform public.save_marks_bulk(
+      v_inst_a,
+      v_exam_a1,
+      v_subj_a1,
+      jsonb_build_array(jsonb_build_object('studentId', 'not-a-uuid', 'marksObtained', 75))
+    );
+    v_failed := false;
+  exception when raise_exception then
+    if sqlerrm not like '%Invalid studentId in entries%' then
+      raise exception 'FAIL TEST 11b: Unexpected error: %', sqlerrm;
+    end if;
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'FAIL TEST 11b: Malformed studentId was accepted!';
+  end if;
+
+  -- TEST 12 (2b): save_attendance_bulk requires p_class_id and maps excused -> leave
+  begin
+    perform public.save_attendance_bulk(
+      v_inst_a,
+      null,
+      null,
+      current_date,
+      jsonb_build_array(jsonb_build_object('studentId', v_stu_a, 'status', 'present'))
+    );
+    v_failed := false;
+  exception when raise_exception then
+    if sqlerrm not like '%Class ID is required%' then
+      raise exception 'FAIL TEST 12a: Unexpected error: %', sqlerrm;
+    end if;
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'FAIL TEST 12a: Null p_class_id was accepted!';
+  end if;
+
+  perform public.save_attendance_bulk(
+    v_inst_a,
+    v_class_a1,
+    null,
+    current_date,
+    jsonb_build_array(jsonb_build_object('studentId', v_stu_a, 'status', 'excused'))
+  );
+  select status into v_att_status
+  from public.attendance
+  where institution_id = v_inst_a and student_id = v_stu_a and attendance_date = current_date;
+  if v_att_status <> 'leave' then
+    raise exception 'FAIL TEST 12b: Expected excused to map to leave, got %', v_att_status;
+  end if;
+
+  -- TEST 13 (2c): bulk_import_students allows add_students OR bulk_import, and denies when neither
+  perform set_config('request.jwt.claim.sub', v_staff_add::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_staff_add, 'role', 'authenticated')::text, true);
+  v_res1 := public.bulk_import_students(
+    v_inst_a,
+    v_class_a1,
+    null,
+    jsonb_build_array(jsonb_build_object('fullName', 'Added By Staff', 'gender', 'female')),
+    true
+  );
+  if (v_res1 ->> 'valid')::boolean <> true then
+    raise exception 'FAIL TEST 13a: Staff with add_students should be allowed: %', v_res1;
+  end if;
+
+  perform set_config('request.jwt.claim.sub', v_staff_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_staff_a, 'role', 'authenticated')::text, true);
+  begin
+    perform public.bulk_import_students(
+      v_inst_a,
+      v_class_a1,
+      null,
+      jsonb_build_array(jsonb_build_object('fullName', 'Denied Student')),
+      true
+    );
+    v_failed := false;
+  exception when raise_exception then
+    if sqlerrm not like '%Permission denied: bulk_import%' then
+      raise exception 'FAIL TEST 13b: Unexpected error: %', sqlerrm;
+    end if;
+    v_failed := true;
+  end;
+  if not v_failed then
+    raise exception 'FAIL TEST 13b: Staff without bulk_import/add_students was allowed!';
   end if;
 
   reset role;
